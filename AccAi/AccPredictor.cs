@@ -1,0 +1,80 @@
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using Parser.Map.Difficulty.V3.Base;
+
+namespace RatingAPI.AccAi;
+
+// What the Acc AI expects of a map. MapAcc: the accuracy (0-1) of a good player's best run. NoteAccs: the share of the 15
+// accuracy points expected on each note, at NoteTimes (song seconds).
+public record AccPrediction(double MapAcc, IReadOnlyList<float> NoteAccs, IReadOnlyList<double> NoteTimes);
+
+// The Acc AI (model_sleep_bl.onnx, trained on replays): predicts the accuracy of every note from the notes around it
+public static class AccPredictor
+{
+    // Windows per ONNX call. Each call has a fixed cost, so a whole map in a few calls is much faster than small batches.
+    private const int BatchSize = 512;
+
+    // One session per thread, each running on that thread only: maps are rated in parallel
+    private static readonly ThreadLocal<InferenceSession> Session = new(() =>
+    {
+        var session = EmbeddedModel.Load("model_sleep_bl.onnx", new Microsoft.ML.OnnxRuntime.SessionOptions
+        {
+            IntraOpNumThreads = 1,
+            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+        });
+        int noteSize = session.InputMetadata["input_1"].Dimensions[^1];
+        if (noteSize != NoteInputs.NoteSize)
+        {
+            throw new InvalidOperationException($"model_sleep_bl.onnx expects {noteSize} values per note, NoteInputs makes {NoteInputs.NoteSize}.");
+        }
+        return session;
+    });
+
+    // speed: the speed modifier's multiplier of the song speed. njsMultiplier: the extra NJS multiplier of the modifiers
+    // that don't raise the NJS as much as the speed (BFS, BSF)
+    public static AccPrediction Predict(DifficultyV3 map, double speed = 1, double njsMultiplier = 1)
+    {
+        var notes = NoteInputs.NotesOf(map);
+        if (notes.Count == 0) return new AccPrediction(0, [], []);
+
+        var noteAccs = PredictNotes(NoteInputs.Encode(notes, speed, njsMultiplier));
+        var noteTimes = notes.Select(n => n.Time).ToList();
+        double runAcc = RunAccuracy(noteAccs, NoteInputs.ChainLinkScore(map));
+        double mapSeconds = (noteTimes[^1] - noteTimes[0] + 4) / speed + 2;
+        return new AccPrediction(Farmability.BestRun(runAcc, noteAccs.Count, mapSeconds), noteAccs, noteTimes);
+    }
+
+    private static List<float> PredictNotes(List<float[]> notes)
+    {
+        var accs = new List<float>(notes.Count);
+        int windows = (notes.Count + NoteInputs.PredictedNotes - 1) / NoteInputs.PredictedNotes;
+        for (int first = 0; first < windows; first += BatchSize)
+        {
+            int count = Math.Min(BatchSize, windows - first);
+            var input = NamedOnnxValue.CreateFromTensor("input_1",
+                new DenseTensor<float>(NoteInputs.Windows(notes, first, count), new[] { count, NoteInputs.WindowSize, NoteInputs.NoteSize }));
+            using var output = Session.Value!.Run(new[] { input }, new[] { "time_distributed_2" });
+            accs.AddRange(output.First().AsEnumerable<float>().Select(acc => Math.Max(0, acc)));
+        }
+        // The last window is padded with empty notes
+        accs.RemoveRange(notes.Count, accs.Count - notes.Count);
+        return accs;
+    }
+
+    // The accuracy of a full combo: 100 points for a full swing and up to 15 for the accuracy, times the combo multiplier
+    private static double RunAccuracy(List<float> noteAccs, int chainLinkScore)
+    {
+        float score = 0, maxScore = 0;
+        for (int i = 0; i < noteAccs.Count; i++)
+        {
+            float multiplier = ComboMultiplier(i + 1);
+            score += (noteAccs[i] * 15 + 100) * multiplier;
+            maxScore += 115 * multiplier;
+        }
+        score += chainLinkScore;
+        maxScore += chainLinkScore;
+        return score / maxScore;
+    }
+
+    private static int ComboMultiplier(int combo) => combo switch { <= 1 => 1, <= 5 => 2, <= 13 => 4, _ => 8 };
+}

@@ -1,4 +1,4 @@
-# Retrains tagging_model.onnx (InferPublish.Tag: [acc, tech, pass] -> a map category) from the maps hand labeled on
+# Retrains tagging_model.onnx (AccAi/MapTagger.cs: [acc, tech, pass] -> a map category) from the maps hand labeled on
 # BeatLeader, following BeatLeader's "Map Categories" Deepnote notebook:
 # - labels: the category bits of each ranked leaderboard's difficulty.type on the BeatLeader API (acc 1, tech 2,
 #   midspeed 4, speed 8, extreme --extreme-bit; the other bits are traits: fitbeat 16, linear 32, bomb reset 64). A map

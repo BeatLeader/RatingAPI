@@ -1,0 +1,71 @@
+using beatleader_analyzer;
+using Parser.Map.Difficulty.V3.Base;
+using RatingAPI.AccAi;
+using RatingAPI.Maps;
+
+namespace RatingAPI.Ratings;
+
+// Rates a map's difficulty: the Analyzer's pass and tech, the Acc AI's predicted acc, and the acc rating, curve and stars
+// that follow from them
+public static class MapRater
+{
+    // The ratings by modifier name (SpeedModifier). only: the modifiers to rate, with "none" (null = all of them); each one runs
+    // the Analyzer and the Acc AI again.
+    public static Dictionary<string, RatingResult> Rate(LoadedDifficulty map, IReadOnlyCollection<string>? only = null)
+    {
+        var results = new Dictionary<string, RatingResult>();
+        foreach (var modifier in SpeedModifier.All)
+        {
+            if (only == null || only.Contains(modifier.Name)) results[modifier.Name] = Rate(map, modifier);
+        }
+        SpeedBlend.Apply(results);
+        return results;
+    }
+
+    private static RatingResult Rate(LoadedDifficulty map, SpeedModifier modifier)
+    {
+        var data = map.Data;
+        var ratings = new Analyze().GetRating(data, map.Mode, map.Difficulty, map.Bpm, (float)modifier.Speed, (float)modifier.NjsMultiplier);
+        if (ratings == null) return new RatingResult();
+
+        var prediction = AccPredictor.Predict(data, modifier.Speed, modifier.NjsMultiplier);
+        var result = new RatingResult
+        {
+            PredictedAcc = prediction.MapAcc,
+            LackMapCalculation = new LackMapCalculation
+            {
+                PassRating = ratings.PassRating,
+                TechRating = ratings.TechRating,
+                MultiPercentage = ratings.MultiPercentage,
+                LinearPercentage = ratings.LinearPercentage,
+                SliderPercentage = SliderShare(ratings),
+                HitDistance = ratings.HitDistance,
+                HardSwingRatio = ratings.HardSwingRatio,
+                NoteCount = data.Notes.Count,
+                NoteSpan = NoteSpan(data, modifier.Speed),
+                PeakEbpm = ratings.PeakSustainedEBPM,
+                Statistics = ratings.Statistics,
+            },
+            Length = Length(data),
+            Njs = map.Njs,
+            Breakdown = RatingBreakdown.Compute(ratings.SwingData, prediction, modifier.Speed),
+        };
+        result.Recalculate();
+        return result;
+    }
+
+    // Sliders and curved sliders per swing
+    public static double SliderShare(beatleader_analyzer.BeatmapScanner.Data.Ratings ratings) =>
+        ratings.SwingData.Count > 0 ? (ratings.Statistics.Sliders + ratings.Statistics.CurvedSliders) / (double)ratings.SwingData.Count : 0;
+
+    // Real seconds from the first to the last color note
+    public static double NoteSpan(DifficultyV3 map, double speed = 1) =>
+        map.Notes.Count < 2 ? 0 : (map.Notes.Max(n => n.Seconds) - map.Notes.Min(n => n.Seconds)) / speed;
+
+    // Song seconds from the first note or wall to the last
+    private static float Length(DifficultyV3 map)
+    {
+        var times = map.Notes.Select(n => n.Seconds).Concat(map.Walls.Select(w => w.Seconds)).ToList();
+        return times.Count > 0 ? times.Max() - times.Min() : 0;
+    }
+}
