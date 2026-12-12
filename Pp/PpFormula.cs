@@ -5,8 +5,7 @@
     //   pass pp = PassScale * e^(PassInner * pass^(1/PassExponent)) - PassOffset   (0 when negative; above PassTopKnee
     //             each point counts PassTopSlope)
     //   acc pp  = curve(acc) * AccWeight * accRating   (the map's own curve, Curve.GetCurve), x MidStarTopMultiplier in
-    //             scores (4-10.5 stars, from the predicted acc - 3%; not in stars), x OneSaberMultiplier on OneSaber maps
-    //             (above the predicted acc - 2 x its error, 6+ stars, and above the predicted acc, 4+ stars; not in stars)
+    //             scores (4-10.5 stars, from the predicted acc - 3%; not in stars)
     //   tech pp = e^(TechAccExponent * acc) * TechWeight * tech   (above TechTopKnee each point counts TechTopSlope)
     //   pp      = (pass + acc + tech) * PpMultiplier   (Scale)
     //   pp      = pp * (1 + LowStarBonus * (LowStarBonusEnd - stars)^LowStarBonusPower)   (only under LowStarBonusEnd stars)
@@ -79,21 +78,7 @@
         // Kept at 1.0128 with the mid star top bonus on acc pp only (stars 4 -> 6.4 ... 8 -> 10.5) and the Analyzer's tech
         // scaler 6.0 / rotation 6.0^1.25 (the top 1000's average pp 16393, v3 16441): 1.0158 (v3's average) put Feral E+ and
         // Unwelcome School (14+ stars, 96.9 / 96.3% BE) from 799 to 801-802pp.
-        // 1.0064 (1.0128 x 593.07 / 596.86) with the pass light bonus: the median player's pp as before (2026-11-06; the median
-        // player, not the top 1000, is the scale's anchor since 2026-11). 1.0045 (x 593.07 / 594.18) with its tech fade.
-        // 1.0055 (x 593.07 / 592.47) with TechTopBonus back to 0.04 and the pass light bonus from 4 -> 5.5 stars.
-        // 1.0101 (x 596.47 / 593.78) with the halved hit distance correction (AccRating.HIT_DISTANCE_SLOPE 0.015, no easy share).
-        // 1.0050 (x 596.47 / 599.52) with the Acc AI's swing features (model_sleep_bl.onnx with 67 values per note).
-        // 1.0260 (x 596.47 / 584.28) with the Acc AI trained on whole-leaderboard anchored targets (anchor 1.5, LSTM 96,64,
-        // 24 | 8 | 24 windows): its predicted acc is lower on average.
-        // 1.0291 (x 596.47 / 594.70) with the corrections retuned for it (hard map / high pass off, hard swing 0.006, tech top
-        // bonus off, TechTopSlope 0.4, slider tilt 0).
-        // 1.0244 (x 596.47 / 599.20) with the Acc AI's anchor capped (x0.75 to x1.33 on a map's lost accuracy) and faded out
-        // under ~6.5 stars.
-        // 1.027 (x 596.47 / 594.99) with the Acc AI as the mean of 3 seeds and the speed gap scale 1.8.
-        // 1.024 (x 596.47 / 598.25) with the 3-seed Acc AI at anchor strength 1.0 (1.027 with anchor 1.5).
-        // 1.0231 (x 596.47 / 596.98) with the OneSaber, hit distance and hard swing retune (2026-11-08).
-        public double PpMultiplier { get; set; } = 1.0202;
+        public double PpMultiplier { get; set; } = 1.0128;
 
         // Low star bonus: maps under LowStarBonusEnd stars pay more. Top players farm the easiest maps to 99%+, but stars are
         // measured at 96%, so pp vs stars fell off steeply at low stars. Stars include the bonus (StarsFromPp), and its
@@ -135,7 +120,6 @@
         // Emulated on the Tech 6 DB (plain / reweighted): no new 800pp play (top bonus map play 793 / 795), the top 100's
         // weighted pp on 7-9.5 stars 10.6 -> 13.1% (no bonus 7.1%), the top 1000's average pp -0.8% (the bonus no longer
         // lifts the pass and tech pp of ranks 101-1000's plays).
-        // Kept (0.05) alongside the ceiling raise v2 (portaBLe CeilingRaise), which only raises maps under their peers.
         public double MidStarTopBonus { get; set; } = 0.05;
         public double MidStarTopStart { get; set; } = 4.2508;
         public double MidStarTopFull { get; set; } = 6.3762;
@@ -144,74 +128,7 @@
         public double MidStarTopAccBelow { get; set; } = 0.03;
         public double MidStarTopAccAbove { get; set; } = 0;
 
-        // (Tech top bonus, 2026-11-06: acc pp x up to 1.04 near / above the predicted acc on tech 5-8 maps, for the Acc AI's
-        // tech under-prediction. Removed 2026-11-07: the Acc AI trained on whole-leaderboard anchored targets predicts tech
-        // maps' acc itself, and tech 6-12 maps were 0.5-1.9% over others of their stars even without it.)
-
-        // Pass light bonus (2026-11-06): the Acc AI predicts too much acc on maps with little pass for their stars (players
-        // land 0.75% further under it there than on pass heavy maps of the same stars and predicted acc), so they paid every
-        // player less (same-player pay, pass share fifths per star band: light -2.8 / -2.8 / -1.7 / -1.6% for the top 100 /
-        // 101-1000 / 1001-10000 / 10000+, heavy +1-2%). Changing the pass rating can't fix both ends (a low acc play has more
-        // pass share than stars at 96%, a top play less), nor can flat pass pp (PassAccExponent 0: worse under the top 1000).
-        // acc pp x (1 + ease(lightness from PassLightFrom to PassLightFull) x fade(stars) x (PassLightBonus + PassLightTopBonus
-        // x ease(acc from predicted - PassLightAccBelow to predicted))). lightness: how far the map's pass share (pass rating /
-        // stars) sits under the typical share at its stars (PassShareByStars: median, spread = IQR / 1.35, Standard maps
-        // 2026-11-06), in spreads, x (1 - ease(tech from PassLightTechStart to PassLightTechFull)); fade eases in from PassLightStarsStart
-        // to PassLightStarsIn stars (no pass to speak of under ~3 stars) and out from PassLightStarsFull to PassLightStarsEnd
-        // (the 12+ star tilt is small, their top plays 790-805).
-        // Nomod speed only (not SS / FS / SF ratings), not OneSaber. Not in stars. 0 = off.
-        // Emulated (0.04 + 0.02, before the star fades): heavy - light +5.1 / +4.9 / +2.6 / +2.7 -> +1.7 / +2.1 / +0.2 / +0.4
-        // points, speed maps unchanged, the median player +5pp; the new 800s were #1 plays on 10-15 star maps.
-        // Tech fade (2026-11-06): pass-light maps at 8+ stars are mostly tech maps, which the tech top bonus covered then;
-        // with both, tech 6.5+ maps paid +0.9..+1.2% (top 1000 +1.0..+1.6%) over tech < 5 maps. So the bonus fades out as
-        // tech rises from PassLightTechStart to PassLightTechFull (the tech top bonus's range), and is stronger for the rest (0.07 + 0.03,
-        // was 0.04 + 0.02). Emulated: that tech gap -0.3..+0.4% (top 1000 -0.3..+0.7%), the pass tilt as before (heavy -
-        // light +2.1 / +2.2 / +0.3 / -0.1), pass-light 4-6 star maps -1.9 -> -0.5% (top 1000 -3.9 -> -2.3%), pass-light
-        // 10-12 star maps (tech maps) -0.1 -> -1.0%.
-        public double PassLightBonus { get; set; } = 0.07;
-        public double PassLightTopBonus { get; set; } = 0.03;
-        public double PassLightFrom { get; set; } = 0;
-        public double PassLightFull { get; set; } = 1.5;
-        public double PassLightAccBelow { get; set; } = 0.03;
-        // 4 -> 5.5 (was 3 -> 4, the ceiling raise's range): at full strength changes Hard (4.94 stars, pass share 0.06) went
-        // 786 -> 810pp, the top play, and 700+ plays under 5 stars 19 -> 21.
-        public double PassLightStarsStart { get; set; } = 4;
-        public double PassLightStarsIn { get; set; } = 5.5;
-        public double PassLightStarsFull { get; set; } = 11;
-        public double PassLightStarsEnd { get; set; } = 13;
-        // The tech fade (kept with the tech top bonus gone, 2026-11-07: tech maps were still over others of their stars)
-        public double PassLightTechStart { get; set; } = 5;
-        public double PassLightTechFull { get; set; } = 8;
-        // (stars, median pass share, spread)
-        public static readonly (double Stars, double Median, double Spread)[] PassShareByStars =
-        {
-            (3.0, 0.1147, 0.0789), (3.5, 0.1867, 0.1089), (4.0, 0.2508, 0.1071), (4.5, 0.3042, 0.1033), (5.0, 0.3744, 0.1113),
-            (5.5, 0.4368, 0.1174), (6.0, 0.4904, 0.1204), (6.5, 0.5436, 0.1285), (7.0, 0.5884, 0.1412), (7.5, 0.6351, 0.1436),
-            (8.0, 0.6690, 0.1421), (8.5, 0.6798, 0.1510), (9.0, 0.7146, 0.1515), (9.5, 0.7330, 0.1513), (10.0, 0.7593, 0.1584),
-            (10.5, 0.7935, 0.1726), (11.0, 0.8175, 0.1987), (11.5, 0.8594, 0.1949), (12.0, 0.8845, 0.1842), (12.5, 0.8503, 0.1626),
-            (13.0, 0.8320, 0.1286),
-        };
-
         public static PpFormula Current { get; set; } = new();
-
-        // The pass light bonus's acc pp multiplier
-        public float PassLightMultiplier(float stars, float passRating, float techRating, float accuracy, float predictedAcc)
-        {
-            if ((PassLightBonus == 0 && PassLightTopBonus == 0) || !(stars > PassLightStarsStart && stars < PassLightStarsEnd)) return 1;
-            var t = PassShareByStars;
-            int i = 1;
-            while (i < t.Length - 1 && t[i].Stars < stars) i++;
-            double f = Math.Clamp((stars - t[i - 1].Stars) / (t[i].Stars - t[i - 1].Stars), 0, 1);
-            double median = t[i - 1].Median + f * (t[i].Median - t[i - 1].Median), spread = t[i - 1].Spread + f * (t[i].Spread - t[i - 1].Spread);
-            double lightness = (median - passRating / stars) / spread;
-            double w = Ease((lightness - PassLightFrom) / (PassLightFull - PassLightFrom))
-                * (1 - Ease((techRating - PassLightTechStart) / (PassLightTechFull - PassLightTechStart)));
-            if (w == 0) return 1;
-            w *= stars < PassLightStarsIn ? Ease((stars - PassLightStarsStart) / (PassLightStarsIn - PassLightStarsStart))
-                : stars > PassLightStarsFull ? Ease((PassLightStarsEnd - stars) / (PassLightStarsEnd - PassLightStarsFull)) : 1;
-            double top = predictedAcc > 0 ? Ease((accuracy - (predictedAcc - PassLightAccBelow)) / PassLightAccBelow) : 0;
-            return 1 + (float)(w * (PassLightBonus + PassLightTopBonus * top));
-        }
 
         // The acc pp multiplier
         public float MidStarTopMultiplier(float stars, float accuracy, float predictedAcc)
@@ -233,95 +150,6 @@
         }
 
         private static double Ease(double t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
-
-        // OneSaber acc pp (replaces the Analyzer's ONE_SABER_NERF, OneSaber pass x0.657; each hand is now half of the pass, so
-        // OneSaber pass x0.5): acc pp x (1 + OneSaberBuff x fade(stars) x ease(acc from reference - OneSaberWidth to reference
-        // + OneSaberWidth)), reference = predicted acc - OneSaberErrorOffset x (1 - predicted acc); fade eases from 0 at
-        // OneSaberBuffStart stars to 1 at OneSaberBuffFull. Not in stars. Stars and predicted acc of the version played. 0 = off.
-        // Measured as each OneSaber score's log pp minus the player's own Standard plays at the same stars (kernel, 0.5 star),
-        // with the Analyzer at 50% per hand (Dev Acc rerated): OneSaber paid ranks 1-100 / 101-500 / 501-2000 / 2001-5000 /
-        // 5001-15000 / 15001+ -5.2 / -6.0 / -2.6 / -1.8 / -1.0 / 0.0% (with 0.343: -4.0 / -4.6 / -1.1 / -0.1 / +1.3 / +3.1%),
-        // because the Acc AI overestimates OneSaber acc more on harder maps (players' median 1-2% under it on 3-4 star maps, 8-13%
-        // on 9-12 stars). A nerf below the predicted acc itself made it worse (it hits the hard maps where everyone is far
-        // under it: 0-5 / 10+ stars +7.6 / -9.3%); with the reference lowered by twice the predicted error (98% -> 94%, 96.5%
-        // -> 89.5%) a buff above it alone evens the ranks out, and the fit wants no nerf below it. The buff fades in from 6 to 8
-        // stars: easy OneSaber maps already overpaid (0-5 stars +5%) and a 4 star map's top play would go 660 -> 699pp.
-        // Emulated: ranks -0.7 / -2.0 / +0.7 / -0.4 / -0.7 / 0.0%, all OneSaber -1.7 -> -0.3%, top OneSaber plays per star band
-        // under Standard's 99.99th percentile (7-9 / 9-11 / 11+ stars 633 / 637 / 648 vs 708 / 723 / 757). What's left is by map
-        // (0-5 stars +5%, 10+ -5%), the acc reweighter's job. (The nerf below the reference, 0 since that fit, was removed.)
-        // 0 (was 0.08) with the 3-seed anchor 1.0 Acc AI (2026-11-08): it predicts OneSaber maps itself (test MAE 0.168 ->
-        // 0.135); with 0.08 OneSaber maps were in players' top 20 6.4 points more often than Standard maps of their stars and
-        // up to 18.7% of a map's players had it as their best play (Standard p99 2.6%).
-        public double OneSaberBuff { get; set; } = 0;
-        public double OneSaberErrorOffset { get; set; } = 2;
-        public double OneSaberWidth { get; set; } = 0.02;
-        public double OneSaberBuffStart { get; set; } = 6;
-        public double OneSaberBuffFull { get; set; } = 8;
-        // Top end: x (1 + OneSaberTopBuff x ease(acc from predicted - OneSaberWidth to predicted + OneSaberWidth)) on top of
-        // the above, all stars. The project's goals aren't "pays like Standard of the same stars" but worth to as many
-        // players as possible and a flat top so any style competes there: with the above alone OneSaber maps were in as many
-        // of their players' top 20 as Standard maps of their stars (+0.4 points) but their top 5 plays were 6.7% under
-        // theirs (0-6 / 6-8 / 8-10 / 10+ stars -12.5 / -7.2 / -5.1 / -4.5%), and only 4 of the 63 top 100 players with a
-        // OneSaber play had one in their top 20. At the predicted acc (not lower: from predicted - 0.5 x its error up, a
-        // OneSaber map was the best play of 10-23% of its players, Standard's 99th percentile 2.8%) only the top end moves.
-        // Emulated on the autoreweighted DB, 0.3: top 5 +0.0% (-3.0 / +2.6 / +1.9 / -0.6%), top 20 shares +0.6 points, best
-        // play shares at most 5.9% (was 4.7%), OneSaber plays 700+ 0 -> 7, no 800. 0 = off.
-        // Faded in from OneSaberTopStart to OneSaberTopFull stars: without it, 99.3% scores just over the predicted acc on
-        // Wheels on the Bus Easy (4.05 stars) / Higher Ground Easy (3.58) made 772 / 728pp (Standard's 99.99th percentile
-        // under 5 stars 681). With 4 -> 6 every star band's top OneSaber play is under Standard's 99.99th (5-7 stars 701 /
-        // 700), top 5 -0.8% (under 6 stars -9.7%), best play shares at most 4.7%.
-        // 0.1 (was 0.3): top 5 and top 20 shares depend on who plays a map, so checked again per player (each OneSaber play
-        // against the same player's Standard plays at those stars): with 0.3 the top 100 got 2.8% more from OneSaber (5.3% at
-        // the predicted acc); OneSaber maps are played by stronger players than Standard ones of their stars (8-10 stars:
-        // median rank 3,521 vs 4,774), so their low top 5 was real, but most of it can't be fixed without overpaying the top.
-        // Real rerate + acc reweighter: ranks 1-100 / 101-500 / 501-2000 / 2001-5000 / 5001-15000 / 15001+ +1.0 / -1.0 /
-        // +1.1 / -0.6 / -0.9 / -0.4%, top 5 -4.5% (Prod -6.7%), top OneSaber play 690pp, no 700+.
-        // 0.2 (was 0.1) with the base buff off (2026-11-08): OneSaber top 5 plays -2.6% vs Standard (0.1: -5.8%), top 20
-        // share +1.8 points, best-play share at most 9%.
-        public double OneSaberTopBuff { get; set; } = 0.2;
-        public double OneSaberTopStart { get; set; } = 4;
-        public double OneSaberTopFull { get; set; } = 6;
-
-        // Top tilt: a per-map change of the curve's top, set by the ceiling raise (portaBLe CeilingRaise, in the acc reweighter's
-        // step): acc pp x e^(L x tanh(tilt x onset(u) / L)), u = ln(curve(acc) / curve(anchor)), onset 0 up to the anchor,
-        // u^2 / (2 x TopTiltSoftness) over the next TopTiltSoftness, then u - TopTiltSoftness / 2: no change under the anchor,
-        // a power of the curve over it, continuous with a continuous slope (no bump); L = ln(1 + TopTiltCap) bounds every
-        // play's change. Not in stars; nomod ratings only. TopTiltCap 0 = off.
-        // First built for a fit on each kind of map's specialists (TopShapeFitter, removed): tried at 0.08, 2026-11-06, the
-        // real run didn't reproduce the emulation. Centered within each kind of map (else
-        // it only nerfed the top end: the panel's better plays sit over the other players everywhere), the top 100's pay
-        // spread across maps went 5.47 -> 5.58%, maps' top plays vs their stars 8.58 -> 8.61%, the nomod top end 786 ->
-        // 817pp, and the specialists lost 150-226pp: a specialist's best plays are partly lucky ones, which read as overpaying.
-        // Was 0 (off). Tried 0.3 for the ceiling raise v1 (portaBLe CeilingRaise, map data only, 2026-11-06): the top end went 802
-        // -> 985pp (2287 plays 800+), maps' top plays vs their stars spread 8.6 -> 14.9%, the top 10 +21% pp: its ceiling acc
-        // (an amazing play at a typical map's contenders) sat under real top plays, which got the tilt's x1.3 bound instead
-        // of the target; and the bound's saturation lowers the curve's slope there (a bump) on 2959 maps.
-        // 3 (loose) for the ceiling raise v2 (portaBLe CeilingRaise: raises up to x1.2, so the tanh stays a plain power: no
-        // saturation, no bump).
-        public double TopTiltCap { get; set; } = 3;
-        public double TopTiltSoftness { get; set; } = 0.15;
-
-        // The acc pp multiplier of a map's top tilt; curveAtAcc / curveAtAnchor: the map's curve at the score's acc and the anchor
-        public float TopTiltMultiplier(float tilt, float curveAtAcc, float curveAtAnchor)
-        {
-            if (tilt == 0 || TopTiltCap <= 0 || !(curveAtAcc > 0) || !(curveAtAnchor > 0)) return 1;
-            double u = Math.Log(curveAtAcc / curveAtAnchor), s = TopTiltSoftness;
-            double onset = u <= 0 ? 0 : u < s ? u * u / (2 * s) : u - s / 2;
-            double cap = Math.Log(1 + TopTiltCap);
-            return (float)Math.Exp(cap * Math.Tanh(tilt * onset / cap));
-        }
-
-        // The acc pp multiplier of a OneSaber map's score
-        public float OneSaberMultiplier(float stars, float accuracy, float predictedAcc)
-        {
-            if ((OneSaberBuff == 0 && OneSaberTopBuff == 0) || !(predictedAcc > 0)) return 1;
-            double reference = predictedAcc - OneSaberErrorOffset * (1 - predictedAcc);
-            double fade = OneSaberBuffFull > OneSaberBuffStart ? Ease((stars - OneSaberBuffStart) / (OneSaberBuffFull - OneSaberBuffStart)) : 1;
-            double ramp = Ease((accuracy - reference + OneSaberWidth) / (2 * OneSaberWidth));
-            double topFade = OneSaberTopFull > OneSaberTopStart ? Ease((stars - OneSaberTopStart) / (OneSaberTopFull - OneSaberTopStart)) : 1;
-            double top = 1 + OneSaberTopBuff * topFade * Ease((accuracy - predictedAcc + OneSaberWidth) / (2 * OneSaberWidth));
-            return (float)((1 + OneSaberBuff * fade * ramp) * top);
-        }
 
         // Tech pp top compression: above TechTopKnee tech, each point counts TechTopSlope. 1 = off. Tech share was only
         // overpaid on the highest-tech maps (13+), so this trims them without touching tech 11-13. 9 (was 12) with the rotation^1.5
@@ -348,9 +176,7 @@
         // +1.5% (tech-heavy maps for their stars +1.0%), 1 +0.35 / +0.43% (+0.3%).
         // 0.7 with the flat tech pp (TechAccExponent 0), which raised the 97-99th / 99th+ percentiles to +1.2 / +1.7%: now +0.2 /
         // +0.1% (0.5: -0.5 / -1.1%).
-        // 0.4 (was 0.7) with the anchored Acc AI (2026-11-07): tech 9-12 maps' P75 worth +1.2..+1.4% -> -0.1..+0.5% (TechWeight
-        // x0.7 barely moved it, TechAccExponent 3 half as much)
-        public double TechTopSlope { get; set; } = 0.4;
+        public double TechTopSlope { get; set; } = 0.7;
 
         public PpFormula Clone() => (PpFormula)MemberwiseClone();
 
@@ -462,58 +288,7 @@
         // pp from the sum of pass, acc and tech pp, before the low star bonus
         public float Scale(float pp) => (float)PpMultiplier * pp;
 
-        // Short map top: short and low note maps are grinded close to their top, so a play at their reference acc (the predicted
-        // acc + the larger of ShortTopRefPoints and ShortTopRefShare of the acc lost, 100% at most: a top play) pays at most
-        // ShortTopMax. Final pp over the map's pp at PpCalculator.StarAccuracy become anchor x (pp / anchor)^exponent, the
-        // exponent reaching that target: the curve keeps its shape and keeps rising to 100% (it must not flatten at the top),
-        // stars don't change, and a play above the reference acc can pay more than the target. The map's weight is 1 up to
-        // ShortTopNotesFull notes or ShortTopSpanFull seconds and 0 from both ShortTopNotesEnd and ShortTopSpanEnd (the
-        // larger of the two smoothsteps), moving the exponent from 1 to that one. Under ShortTopLowStart notes the target
-        // itself falls, on log notes, to ShortTopLowMax at ShortTopLowNotes: the weight goes from 1 to 2 for it.
-        // ShortTopLowMax 600: Quiet Water Easy (20 notes) pays 600pp at 100%, by design. ShortTopMax 0 = off.
-        public double ShortTopMax { get; set; } = 700;
-        public double ShortTopLowMax { get; set; } = 600;
-        public double ShortTopLowStart { get; set; } = 115;
-        public double ShortTopLowNotes { get; set; } = 20;
-        public double ShortTopRefPoints { get; set; } = 0.005;
-        public double ShortTopRefShare { get; set; } = 0.33;
-        public double ShortTopMinExponent { get; set; } = 0.5;
-        public double ShortTopNotesFull { get; set; } = 150;
-        public double ShortTopNotesEnd { get; set; } = 300;
-        public double ShortTopSpanFull { get; set; } = 75;
-        public double ShortTopSpanEnd { get; set; } = 120;
-
-        // notes: the map's color notes; span: the first to the last of them in seconds, without modifiers (0 = unknown)
-        public float ShortTopWeight(int notes, float span)
-        {
-            if (ShortTopMax <= 0) return 0;
-            static double Fade(double value, double full, double end)
-            {
-                double t = Math.Clamp((end - value) / (end - full), 0, 1);
-                return t * t * (3 - 2 * t);
-            }
-            double byNotes = notes > 0 ? Fade(notes, ShortTopNotesFull, ShortTopNotesEnd) : 0;
-            double bySpan = span > 0 ? Fade(span, ShortTopSpanFull, ShortTopSpanEnd) : 0;
-            double lower = notes > 0 && notes < ShortTopLowStart ? Math.Clamp(Math.Log(ShortTopLowStart / notes) / Math.Log(ShortTopLowStart / ShortTopLowNotes), 0, 1) : 0;
-            return (float)(Math.Max(byNotes, bySpan) + lower);
-        }
-
-        public float ShortTopReferenceAcc(float predictedAcc) =>
-            (float)Math.Min(predictedAcc + Math.Max(ShortTopRefPoints, ShortTopRefShare * (1 - predictedAcc)), 1);
-
-        // The exponent of a map with this weight, pp at its anchor (StarAccuracy) and pp at its reference acc
-        public float ShortTopExponent(float weight, float anchorPp, float referencePp)
-        {
-            double target = ShortTopMax - (ShortTopMax - ShortTopLowMax) * Math.Clamp(weight - 1, 0, 1);
-            if (weight <= 0 || ShortTopMax <= 0 || referencePp <= target || referencePp <= anchorPp || !(anchorPp > 0)) return 1;
-            double exponent = target > anchorPp ? Math.Max(Math.Log(target / anchorPp) / Math.Log(referencePp / anchorPp), ShortTopMinExponent) : ShortTopMinExponent;
-            return (float)(1 - Math.Min(weight, 1) * (1 - exponent));
-        }
-
-        public float ShortTopPower(float pp, float anchorPp, float exponent) =>
-            exponent >= 1 || pp <= anchorPp ? pp : (float)(anchorPp * Math.Pow(pp / anchorPp, exponent));
-
         public override string ToString() => FormattableString.Invariant(
-            $"pass {PassScale}*e^({PassInner}*p^(1/{PassExponent}))-{PassOffset} (x{PassTopSlope} above {PassTopKnee}), acc x{AccWeight}*a, tech e^({TechAccExponent}a)*{TechWeight}*t (x{TechTopSlope} above {TechTopKnee}), x{PpMultiplier}, stars pp/{StarDivisor}, low star bonus {LowStarBonus}*({LowStarBonusEnd}-stars)^{LowStarBonusPower}, pass light bonus {PassLightBonus} + {PassLightTopBonus} near predicted (lightness {PassLightFrom}-{PassLightFull}, tech fade {PassLightTechStart}-{PassLightTechFull}, stars {PassLightStarsStart}-{PassLightStarsIn}-{PassLightStarsFull}-{PassLightStarsEnd}), mid star top bonus {MidStarTopBonus} ({MidStarTopStart}-{MidStarTopFull}-{MidStarTopFullEnd}-{MidStarTopEnd} stars, predicted -{MidStarTopAccBelow} to +{MidStarTopAccAbove} acc, acc pp), one saber acc pp +{OneSaberBuff} around predicted - {OneSaberErrorOffset} x error (+-{OneSaberWidth}, buff {OneSaberBuffStart}-{OneSaberBuffFull} stars, +{OneSaberTopBuff} above predicted, {OneSaberTopStart}-{OneSaberTopFull} stars)");
+            $"pass {PassScale}*e^({PassInner}*p^(1/{PassExponent}))-{PassOffset} (x{PassTopSlope} above {PassTopKnee}), acc x{AccWeight}*a, tech e^({TechAccExponent}a)*{TechWeight}*t (x{TechTopSlope} above {TechTopKnee}), x{PpMultiplier}, stars pp/{StarDivisor}, low star bonus {LowStarBonus}*({LowStarBonusEnd}-stars)^{LowStarBonusPower}, mid star top bonus {MidStarTopBonus} ({MidStarTopStart}-{MidStarTopFull}-{MidStarTopFullEnd}-{MidStarTopEnd} stars, predicted -{MidStarTopAccBelow} to +{MidStarTopAccAbove} acc, acc pp)");
     }
 }
