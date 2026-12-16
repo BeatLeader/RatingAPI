@@ -75,6 +75,13 @@ The models are embedded in the DLL: rebuild after replacing one.
 
   Run it from portaBLe's folder. It writes `Training/tagging_model_new.onnx`: copy it over `tagging_model.onnx` if its report looks right.
 
+  The hand labels are cached in `Training/labeled_maps.csv` (in git). To download them again, with the Extreme votes of BeatLeader
+  playlists (3 votes or more: the song's hardest listed difficulty becomes Extreme instead of its other category):
+
+  ```
+  python RatingAPI/Training/train_tagging_model.py --cache-only --refresh --extreme-votes <playlist link> <playlist link>
+  ```
+
 ## Changing the ratings
 
 The constants and the reason for them are next to the formulas. To see what a change does to every ranked map and player before using it,

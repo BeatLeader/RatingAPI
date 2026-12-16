@@ -4,11 +4,16 @@
 #   midspeed 4, speed 8, extreme --extreme-bit; the other bits are traits: fitbeat 16, linear 32, bomb reset 64). A map
 #   with several categories gets the highest one, like the notebook. --labels-csv (columns Id,Label) adds or overrides
 #   labels, e.g. Extreme tags not on BeatLeader yet.
-# - only manual labels: since AUTO_TAG_START BeatLeader tags maps with this model without recording a change (at
-#   nomination, RatingUtils.UpdateTags, and a one-off run over the untagged maps, most of those nominated in 2025). A map
-#   only counts if the latest change setting its category explicitly (leaderboard or qualification changes: any before
-#   AUTO_TAG_START with a category, an RT edit or a reweight that changed it since) set the current category.
+# - only manual labels. BeatLeader also tags maps with this model: its Tagging bot (TAGGING_BOT) filled the untagged maps in
+#   runs from AUTO_TAG_START on, recorded as changes by its account, and since 2025-11-17 nominations are tagged without
+#   recording a change (RatingUtils.UpdateTags). Learning those would be learning the current model's own output. A map only
+#   counts if the latest change by a person setting its category explicitly (leaderboard or qualification changes: any before
+#   AUTO_TAG_START with a category, one that changed it since) set the current category.
 #   --include-auto keeps the model's own tags.
+# - Extreme votes: --extreme-votes takes BeatLeader playlists (link or share guid) with a "which maps are Extreme" vote. A
+#   vote is on a song, so it counts for the hardest (most stars) ranked difficulty among those the playlist lists: from
+#   EXTREME_MIN_VOTES votes up it becomes a manual Extreme, replacing its other category (the traits stay); below, nothing
+#   changes. Applied when the cache is downloaded: BeatLeaderType keeps the type before the votes, ExtremeVotes the votes.
 # - features: acc, tech and pass ratings, from --features-db (the database the model will tag, so the boundaries follow
 #   its rating scale) or, without it, the API's ratings like the notebook.
 # - model: 70/15/15 stratified train/val/test split, the notebook's candidates (KNN k 1-50, SVC linear / poly 1-5 / rbf,
@@ -18,8 +23,9 @@
 # Usage (from the repository root):
 #   python RatingAPI/Training/train_tagging_model.py --features-db wwwroot/Database.db
 # Writes RatingAPI/Training/tagging_model_new.onnx (gitignored); copy it over RatingAPI/tagging_model.onnx once the report
-# looks right, then rebuild RatingAPI and run the tags refresh. The API labels are cached in labeled_maps.csv (gitignored),
-# --refresh downloads them again.
+# looks right, then rebuild RatingAPI and run the tags refresh. The API labels are cached in labeled_maps.csv (in git):
+#   python RatingAPI/Training/train_tagging_model.py --cache-only --refresh --extreme-votes <playlist link> <playlist link>
+# downloads them again without training.
 import argparse, csv, os, sqlite3, sys, time, warnings
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -39,34 +45,72 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'labeled_maps.csv')
 API = 'https://api.beatleader.xyz/leaderboards?page={}&count=100&type=ranked&sortBy=timestamp&order=desc'
 LEADERBOARD_API = 'https://api.beatleader.xyz/leaderboard/{}?count=0'
-# beatleader-server 2658529 (2025-11-17 03:40 UTC) added RatingUtils.UpdateTags to NominateMap; nothing set the type
-# without recording a change before
-AUTO_TAG_START = 1763350840
-CATEGORY_MASK = 1 | 2 | 4 | 8 | 128
+PLAYLIST_API = 'https://api.beatleader.xyz/v2/playlist/'
+# 'Tagging bot': all its tags are this model's output on the ratings of the time
+TAGGING_BOT = '296390'
+# The bot's first run, 2024-06-15
+AUTO_TAG_START = 1718439716
+EXTREME_BIT = 128
+CATEGORY_MASK = 1 | 2 | 4 | 8 | EXTREME_BIT
+EXTREME_MIN_VOTES = 3
 
 
 def get_json(url):
     for attempt in range(10):
         try:
-            return requests.get(url, timeout=30).json()
+            response = requests.get(url, timeout=30)
+            response.raise_for_status()
+            return response.json()
         except Exception:
             time.sleep(1 + attempt)
     sys.exit(f'could not download {url}')
 
 
 def manual_type(id_, type_):
-    # Whether a recorded change set the current category (the auto tagging records none). Since AUTO_TAG_START a change
-    # keeping the category may only resubmit the auto tag, so only the ones changing it count.
+    # Whether a person set the current category. Since AUTO_TAG_START a change keeping the category may only resubmit the auto
+    # tag, so only the ones changing it count.
     lb = get_json(LEADERBOARD_API.format(id_))
     changes = (lb.get('changes') or []) + ((lb.get('qualification') or {}).get('changes') or [])
-    changes = [c for c in changes if c['newType'] & CATEGORY_MASK and (c['timeset'] < AUTO_TAG_START
+    changes = [c for c in changes if str(c['playerId']) != TAGGING_BOT and c['newType'] & CATEGORY_MASK and (c['timeset'] < AUTO_TAG_START
                or (c['oldType'] & CATEGORY_MASK) != (c['newType'] & CATEGORY_MASK))]
     if not changes:
         return False
     return (max(changes, key=lambda c: c['timeset'])['newType'] & CATEGORY_MASK) == (type_ & CATEGORY_MASK)
 
 
-def fetch_maps():
+def fetch_votes(playlist):
+    # The songs of the playlist's latest vote, with their votes
+    guid = playlist.rstrip('/').split('/')[-1]
+    id_ = get_json(f'{PLAYLIST_API}guid/{guid}')['id']
+    polls = get_json(f'{PLAYLIST_API}{id_}/votes?guid={guid}')
+    if not polls:
+        sys.exit(f'no vote on playlist {playlist}')
+    # The list only has each vote's top songs
+    return get_json(f'{PLAYLIST_API}{id_}/votes/{max(p["id"] for p in polls)}?guid={guid}')['options']
+
+
+def apply_extreme_votes(maps, songs):
+    by_hash = {}
+    for m in maps:
+        by_hash.setdefault(m['Hash'], []).append(m)
+    tagged = 0
+    for song in songs:
+        listed = {(d['name'].lower(), d['characteristic'].lower()) for d in song['difficulties']}
+        ranked = [m for m in by_hash.get(song['hash'].lower(), []) if (m['Difficulty'].lower(), m['Mode'].lower()) in listed]
+        if not ranked:
+            print(f'  not ranked, skipped: {song["songName"]} ({song["votes"]} votes)')
+            continue
+        m = max(ranked, key=lambda m: m['Stars'])
+        m['ExtremeVotes'] = max(m['ExtremeVotes'], song['votes'])
+        if song['votes'] >= EXTREME_MIN_VOTES:
+            m['Type'] = m['Type'] & ~CATEGORY_MASK | EXTREME_BIT
+            m['Manual'] = 1
+            tagged += 1
+    print(f'{len(songs)} songs voted on, {tagged} tagged Extreme ({EXTREME_MIN_VOTES} votes or more)')
+
+
+def fetch_maps(vote_playlists):
+    songs = [song for playlist in vote_playlists for song in fetch_votes(playlist)]
     maps, page = [], 1
     while True:
         data = get_json(API.format(page))
@@ -75,7 +119,9 @@ def fetch_maps():
         for m in data['data']:
             d = m['difficulty']
             maps.append({'Id': m['id'], 'Type': d['type'], 'AccRating': d['accRating'] or 0, 'TechRating': d['techRating'] or 0,
-                         'PassRating': d['passRating'] or 0, 'Name': f"{m['song']['name']} ({d['difficultyName']}, {d['modeName']})"})
+                         'PassRating': d['passRating'] or 0, 'Name': f"{m['song']['name']} ({d['difficultyName']}, {d['modeName']})",
+                         'Hash': m['song']['hash'].lower(), 'Difficulty': d['difficultyName'], 'Mode': d['modeName'],
+                         'Stars': d['stars'] or 0, 'BeatLeaderType': d['type'], 'ExtremeVotes': 0})
         print(f'\rdownloaded {len(maps)} / {data["metadata"]["total"]}', end='')
         page += 1
     print()
@@ -84,6 +130,8 @@ def fetch_maps():
             m['Manual'] = int(manual)
             print(f'\rchecked the tag history of {k + 1} / {len(maps)}', end='')
     print()
+    if songs:
+        apply_extreme_votes(maps, songs)
     with open(CACHE, 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, fieldnames=list(maps[0]))
         w.writeheader()
@@ -91,7 +139,7 @@ def fetch_maps():
     return maps
 
 
-def load_maps(refresh):
+def load_maps(refresh, vote_playlists):
     if not refresh and os.path.exists(CACHE):
         with open(CACHE, newline='', encoding='utf-8') as f:
             rows = list(csv.DictReader(f))
@@ -99,7 +147,7 @@ def load_maps(refresh):
             return [{**r, **{k: int(r[k]) for k in ('Type', 'Manual')},
                      **{k: float(r[k]) for k in ('AccRating', 'TechRating', 'PassRating')}} for r in rows]
         print(f'{CACHE} has no tag history, downloading again')
-    return fetch_maps()
+    return fetch_maps(vote_playlists)
 
 
 def label(type_, bits):
@@ -139,7 +187,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--features-db', help='database whose ratings the model learns and tags (default: the API ratings)')
     ap.add_argument('--labels-csv', help='extra hand labels (columns Id,Label), override the API ones')
-    ap.add_argument('--extreme-bit', type=int, default=128, help="difficulty.type bit of Extreme on BeatLeader (0: none)")
+    ap.add_argument('--extreme-votes', nargs='+', default=[], metavar='PLAYLIST',
+                    help='BeatLeader playlists (link or share guid) voting on the Extreme maps, read when the labels are downloaded')
+    ap.add_argument('--cache-only', action='store_true', help='download the labels (if needed) and stop before training')
+    ap.add_argument('--extreme-bit', type=int, default=EXTREME_BIT, help="difficulty.type bit of Extreme on BeatLeader (0: none)")
     ap.add_argument('--refresh', action='store_true', help='download the labels again')
     ap.add_argument('--include-auto', action='store_true', help="also learn the tags BeatLeader's auto tagging set")
     ap.add_argument('--family', choices=['knn', 'svm', 'rf', 'gbt'], help='only this model family')
@@ -151,7 +202,9 @@ def main():
     bits = {'acc': 1, 'tech': 2, 'midspeed': 4, 'speed': 8}
     if a.extreme_bit:
         bits['extreme'] = a.extreme_bit
-    maps = {m['Id']: m for m in load_maps(a.refresh)}
+    if a.extreme_votes and not a.refresh and os.path.exists(CACHE):
+        sys.exit('--extreme-votes is applied when the labels are downloaded: add --refresh')
+    maps = {m['Id']: m for m in load_maps(a.refresh, a.extreme_votes)}
     labels, multi, auto = {}, 0, 0
     for i, m in maps.items():
         lab, n = label(m['Type'], bits)
@@ -162,6 +215,9 @@ def main():
             multi += n > 1
     print(f'{len(maps)} ranked maps on BeatLeader, {len(labels)} labeled ({multi} with several categories, highest kept), '
           + (f'{auto} auto tagged skipped' if not a.include_auto else 'auto tags included'))
+    if a.cache_only:
+        print('manual labels: ' + ', '.join(f'{c} {sum(v == c for v in labels.values())}' for c in bits))
+        return
     if a.labels_csv:
         with open(a.labels_csv, newline='', encoding='utf-8') as f:
             hand = {r['Id'].strip(): r['Label'].strip().lower() for r in csv.DictReader(f)}
