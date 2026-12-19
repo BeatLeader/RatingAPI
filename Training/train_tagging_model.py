@@ -14,6 +14,8 @@
 #   vote is on a song, so it counts for the hardest (most stars) ranked difficulty among those the playlist lists: from
 #   EXTREME_MIN_VOTES votes up it becomes a manual Extreme, replacing its other category (the traits stay); below, nothing
 #   changes. Applied when the cache is downloaded: BeatLeaderType keeps the type before the votes, ExtremeVotes the votes.
+# - votes of portaBLe's Tags page: --tag-votes takes their CSV (the page's download link, or the file). Its VotedTag, set from 2
+#   votes, replaces the map's label. Kept in the cache's VotedTag column, also by --refresh; another CSV replaces them all.
 # - features: acc, tech and pass ratings, from --features-db (the database the model will tag, so the boundaries follow
 #   its rating scale) or, without it, the API's ratings like the notebook.
 # - model: 70/15/15 stratified train/val/test split, the notebook's candidates (KNN k 1-50, SVC linear / poly 1-5 / rbf,
@@ -26,7 +28,7 @@
 # looks right, then rebuild RatingAPI and run the tags refresh. The API labels are cached in labeled_maps.csv (in git):
 #   python RatingAPI/Training/train_tagging_model.py --cache-only --refresh --extreme-votes <playlist link> <playlist link>
 # downloads them again without training.
-import argparse, csv, os, sqlite3, sys, time, warnings
+import argparse, csv, io, os, sqlite3, sys, time, warnings
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import onnxruntime as ort
@@ -132,17 +134,53 @@ def fetch_maps(vote_playlists):
     print()
     if songs:
         apply_extreme_votes(maps, songs)
-    with open(CACHE, 'w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, fieldnames=list(maps[0]))
-        w.writeheader()
-        w.writerows(maps)
+    voted = {r['Id']: r.get('VotedTag', '') for r in read_cache()}
+    for m in maps:
+        m['VotedTag'] = voted.get(m['Id'], '')
+    write_cache(maps)
     return maps
+
+
+def write_cache(rows):
+    with open(CACHE, 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+def read_cache():
+    if not os.path.exists(CACHE):
+        return []
+    with open(CACHE, newline='', encoding='utf-8') as f:
+        return list(csv.DictReader(f))
+
+
+def apply_tag_votes(source, known):
+    # Puts the voted tags in the cache, instead of the previous ones
+    if source.startswith(('http://', 'https://')):
+        response = requests.get(source, timeout=60)
+        response.raise_for_status()
+        text = response.content.decode('utf-8-sig')
+    else:
+        with open(source, newline='', encoding='utf-8-sig') as f:
+            text = f.read()
+    reader = csv.DictReader(io.StringIO(text))
+    if not {'Id', 'VotedTag'} <= set(reader.fieldnames or []):
+        sys.exit(f'{source} has no Id and VotedTag columns: not the votes of the Tags page')
+    voted = {r['Id']: r['VotedTag'] for r in reader if r['VotedTag']}
+    if set(voted.values()) - set(known):
+        sys.exit(f'unknown tags in {source}: {set(voted.values()) - set(known)}')
+    rows = read_cache()
+    for r in rows:
+        r['VotedTag'] = voted.pop(r['Id'], '')
+    write_cache(rows)
+    print(f'{sum(r["VotedTag"] != "" for r in rows)} tags from the votes of {source}'
+          + (f', {len(voted)} on maps that are not in the cache skipped (--refresh adds new ranked maps)' if voted else ''))
 
 
 def load_maps(refresh, vote_playlists):
     if not refresh and os.path.exists(CACHE):
-        with open(CACHE, newline='', encoding='utf-8') as f:
-            rows = list(csv.DictReader(f))
+        rows = read_cache()
         if rows and 'Manual' in rows[0]:
             return [{**r, **{k: int(r[k]) for k in ('Type', 'Manual')},
                      **{k: float(r[k]) for k in ('AccRating', 'TechRating', 'PassRating')}} for r in rows]
@@ -189,6 +227,7 @@ def main():
     ap.add_argument('--labels-csv', help='extra hand labels (columns Id,Label), override the API ones')
     ap.add_argument('--extreme-votes', nargs='+', default=[], metavar='PLAYLIST',
                     help='BeatLeader playlists (link or share guid) voting on the Extreme maps, read when the labels are downloaded')
+    ap.add_argument('--tag-votes', metavar='CSV', help="votes of portaBLe's Tags page: the link of its download, or the file")
     ap.add_argument('--cache-only', action='store_true', help='download the labels (if needed) and stop before training')
     ap.add_argument('--extreme-bit', type=int, default=EXTREME_BIT, help="difficulty.type bit of Extreme on BeatLeader (0: none)")
     ap.add_argument('--refresh', action='store_true', help='download the labels again')
@@ -204,11 +243,17 @@ def main():
         bits['extreme'] = a.extreme_bit
     if a.extreme_votes and not a.refresh and os.path.exists(CACHE):
         sys.exit('--extreme-votes is applied when the labels are downloaded: add --refresh')
-    maps = {m['Id']: m for m in load_maps(a.refresh, a.extreme_votes)}
+    maps = load_maps(a.refresh, a.extreme_votes)
+    if a.tag_votes:
+        apply_tag_votes(a.tag_votes, bits)
+        maps = load_maps(False, [])
+    maps = {m['Id']: m for m in maps}
     labels, multi, auto = {}, 0, 0
     for i, m in maps.items():
         lab, n = label(m['Type'], bits)
-        if lab and not m['Manual'] and not a.include_auto:
+        if m.get('VotedTag'):
+            labels[i] = m['VotedTag']
+        elif lab and not m['Manual'] and not a.include_auto:
             auto += 1
         elif lab:
             labels[i] = lab
@@ -261,7 +306,7 @@ def main():
     print(f'\nbest: {best_name}, val balanced accuracy {best_acc:.3f}, test {test_acc:.3f}')
     old_test = onnx_predict(a.old_model, x_test)
     print(f'current model on the same test maps: {balanced_accuracy_score(y_test, old_test):.3f}'
-          + (' (it has no extreme)' if 'extreme' in classes else ''))
+          + (' (it never says extreme there)' if 'extreme' in classes and 'extreme' not in old_test else ''))
     print_confusion('Test maps', 'label', y_test, best.predict(x_test), classes)
 
     # Same interface as the original: input "float_input" [N, 3], first output the string label (zipmap off so the second

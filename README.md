@@ -82,6 +82,13 @@ The models are embedded in the DLL: rebuild after replacing one.
   python RatingAPI/Training/train_tagging_model.py --cache-only --refresh --extreme-votes <playlist link> <playlist link>
   ```
 
+  To add the votes of portaBLe's Tags page (from 2 votes, the most voted tag replaces the map's label), give it the page's download link
+  or the downloaded file. They stay in the cache for the next trainings, until another file replaces them:
+
+  ```
+  python RatingAPI/Training/train_tagging_model.py --cache-only --tag-votes tag-votes.csv
+  ```
+
 ## Changing the ratings
 
 The constants and the reason for them are next to the formulas. To see what a change does to every ranked map and player before using it,
