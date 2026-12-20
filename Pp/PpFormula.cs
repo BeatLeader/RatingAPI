@@ -15,7 +15,7 @@ public class PpFormula
     public PpFormula Clone() => (PpFormula)MemberwiseClone();
 
     // Keeps the players' pp where it is when the formula changes it. Retune it then.
-    public double PpMultiplier { get; set; } = 1.0128;
+    public double PpMultiplier { get; set; } = 1.0246;
 
     // ---- Pass ---------------------------------------------------------------------------------------------------------------
 
@@ -127,7 +127,7 @@ public class PpFormula
 
     // ---- Tech ---------------------------------------------------------------------------------------------------------------
 
-    public double TechWeight { get; set; } = 5.7887;
+    public double TechWeight { get; set; } = 4.0961;
     // 0: tech pp doesn't follow the accuracy
     public double TechAccExponent { get; set; } = 0;
 

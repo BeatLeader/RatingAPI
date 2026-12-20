@@ -60,18 +60,18 @@ public class CurveSettings
 
     // 1 - (1 - LowNoteRefMultiplier) x ln(LowNoteStart / notes) / ln(LowNoteStart / LowNoteRefNotes), at least
     // LowNoteMinMultiplier, under LowNoteStart color notes (0 = off).
-    // The reference is Quiet Water Easy (20 notes): about 500pp for a 100%.
-    public double LowNoteStart { get; set; } = 115;
+    // Fitted on the worth by note count and length with the Acc AI without Farmability, which left grinding to these nerfs.
+    public double LowNoteStart { get; set; } = 450;
     public double LowNoteRefNotes { get; set; } = 20;
-    public double LowNoteRefMultiplier { get; set; } = 0.8031;
-    public double LowNoteMinMultiplier { get; set; } = 0.8031;
+    public double LowNoteRefMultiplier { get; set; } = 0.93;
+    public double LowNoteMinMultiplier { get; set; } = 0.93;
 
     // The same with the real seconds between the first and the last note, under ShortStart (0 = off). In real time, so FS and
     // SF, which are shorter grinds, are nerfed more and SS less.
-    public double ShortStart { get; set; } = 75;
+    public double ShortStart { get; set; } = 300;
     public double ShortRefSpan { get; set; } = 12;
     public double ShortRefMultiplier { get; set; } = 0.9;
-    public double ShortMinMultiplier { get; set; } = 0.9;
+    public double ShortMinMultiplier { get; set; } = 0.93;
 
     // The whole curve's multiplier. notes: color notes. span: real seconds from the first to the last. 0 = unknown: no nerf.
     public double LowNoteMultiplier(int notes, double span) => LowNoteFactor(notes) * ShortFactor(span);

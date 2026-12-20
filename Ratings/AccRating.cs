@@ -10,7 +10,7 @@ namespace RatingAPI.Ratings;
 public static class AccRating
 {
     // Scale is only the rating's unit. portaBLe's balance tuner suggests Offset.
-    public const double Scale = 14.8727;
+    public const double Scale = 14.746;
     public const double Offset = 0.0019;
 
     // ---- Effective acc ----------------------------------------------------------------------------------------------------------
@@ -18,7 +18,7 @@ public static class AccRating
     // Hard maps: under this predicted acc, top players fall further behind the prediction the harder the map gets. Slope x the
     // distance below the knee, down to the floor (the edge of the fitted data).
     public static double HardMapKnee { get; set; } = 0.9675;
-    public static double HardMapSlope { get; set; } = 1.24;
+    public static double HardMapSlope { get; set; } = 0.6;
     public static double HardMapFloor { get; set; } = 0.95;
 
     // Movement and high pass: the Acc AI predicts the accuracy of the notes that are cut, but players also lose acc to misses
