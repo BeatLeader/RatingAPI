@@ -10,8 +10,18 @@ public static class Farmability
     private const int BaseNoteCount = 200;
     private const double BaseGain = 0.030963633;
 
+    // Off: the predicted acc is the Acc AI's own. Models trained on the top replays of each map already learn how much
+    // easier a short map gets with grinding (their best runs), so this can count it twice. Setting Farmability.Enabled.
+    public static bool Enabled { get; set; } = true;
+
     // acc: the Acc AI's, 0-1. mapSeconds: real seconds per attempt
-    public static double BestRun(double acc, int noteCount, double mapSeconds)
+    public static double BestRun(double acc, int noteCount, double mapSeconds) => AccAt(MultiplierAt(acc) + Gain(noteCount, mapSeconds));
+
+    // The other way: the Acc AI's accuracy of one run from its best run (to evaluate the model without the farmability)
+    public static double RunAcc(double bestRun, int noteCount, double mapSeconds) => AccAt(MultiplierAt(bestRun) - Gain(noteCount, mapSeconds));
+
+    // What an hour of attempts adds to the curve's multiplier
+    private static double Gain(int noteCount, double mapSeconds)
     {
         double noteScale = (double)noteCount / BaseNoteCount;
         double attemptsScale = SessionSeconds / mapSeconds / BaseAttempts;
@@ -19,8 +29,7 @@ public static class Farmability
 
         double attempts = Math.Log(attemptsScale) + 2.7081502061025433;
         double attemptsFactor = Math.Pow(attempts >= 0 ? attempts : 0, 0.69) / 2.0;
-        double multiplier = MultiplierAt(acc) + noteFactor * attemptsFactor * BaseGain * Math.Min(1, BaseNoteCount * 10.0 / noteCount);
-        return AccAt(multiplier);
+        return noteFactor * attemptsFactor * BaseGain * Math.Min(1, BaseNoteCount * 10.0 / noteCount);
     }
 
     private static double MultiplierAt(double acc)

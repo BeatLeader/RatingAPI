@@ -14,18 +14,21 @@ public static class AccPredictor
     // Windows per ONNX call. Each call has a fixed cost, so a whole map in a few calls is much faster than small batches.
     private const int BatchSize = 512;
 
-    private const string ModelFile = "model_sleep_bl.onnx";
+    // ACCAI_MODEL: the path of another .onnx to use instead of the embedded one, to compare models without building again
+    private static readonly string? ModelPath = Environment.GetEnvironmentVariable("ACCAI_MODEL") is { Length: > 0 } path ? path : null;
+    private static string ModelFile => ModelPath ?? "model_sleep_bl.onnx";
     private const string InputName = "input_1";
     private const string OutputName = "time_distributed_2";
 
     // One session per thread, each running on that thread only: maps are rated in parallel
     private static readonly ThreadLocal<InferenceSession> Session = new(() =>
     {
-        var session = EmbeddedModel.Load(ModelFile, new Microsoft.ML.OnnxRuntime.SessionOptions
+        var options = new Microsoft.ML.OnnxRuntime.SessionOptions
         {
             IntraOpNumThreads = 1,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-        });
+        };
+        var session = ModelPath != null ? new InferenceSession(ModelPath, options) : EmbeddedModel.Load(ModelFile, options);
         int noteSize = session.InputMetadata[InputName].Dimensions[^1];
         if (noteSize != NoteInputs.NoteSize)
         {
@@ -58,7 +61,8 @@ public static class AccPredictor
         var noteTimes = notes.Select(n => n.Time).ToList();
         double runAcc = RunAccuracy(noteAccs, NoteInputs.ChainLinkScore(map));
         double mapSeconds = (noteTimes[^1] - noteTimes[0] + 4) / speed + 2;
-        return new AccPrediction(Farmability.BestRun(runAcc, noteAccs.Count, mapSeconds), noteAccs, noteTimes);
+        double mapAcc = Farmability.Enabled ? Farmability.BestRun(runAcc, noteAccs.Count, mapSeconds) : runAcc;
+        return new AccPrediction(mapAcc, noteAccs, noteTimes);
     }
 
     private static List<float> PredictNotes(List<float[]> notes)
