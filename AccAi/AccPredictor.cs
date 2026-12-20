@@ -14,20 +14,37 @@ public static class AccPredictor
     // Windows per ONNX call. Each call has a fixed cost, so a whole map in a few calls is much faster than small batches.
     private const int BatchSize = 512;
 
+    private const string ModelFile = "model_sleep_bl.onnx";
+    private const string InputName = "input_1";
+    private const string OutputName = "time_distributed_2";
+
     // One session per thread, each running on that thread only: maps are rated in parallel
     private static readonly ThreadLocal<InferenceSession> Session = new(() =>
     {
-        var session = EmbeddedModel.Load("model_sleep_bl.onnx", new Microsoft.ML.OnnxRuntime.SessionOptions
+        var session = EmbeddedModel.Load(ModelFile, new Microsoft.ML.OnnxRuntime.SessionOptions
         {
             IntraOpNumThreads = 1,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
         });
-        int noteSize = session.InputMetadata["input_1"].Dimensions[^1];
+        int noteSize = session.InputMetadata[InputName].Dimensions[^1];
         if (noteSize != NoteInputs.NoteSize)
         {
-            throw new InvalidOperationException($"model_sleep_bl.onnx expects {noteSize} values per note, NoteInputs makes {NoteInputs.NoteSize}.");
+            throw new InvalidOperationException($"{ModelFile} expects {noteSize} values per note, NoteInputs makes {NoteInputs.NoteSize}.");
         }
         return session;
+    });
+
+    // The model's window, from its shapes: input (batch, Size, NoteSize), output (batch, Predicted, 1)
+    private static readonly Lazy<WindowShape> Window = new(() =>
+    {
+        var session = Session.Value!;
+        int size = session.InputMetadata[InputName].Dimensions[1];
+        int predicted = session.OutputMetadata[OutputName].Dimensions[1];
+        if (predicted <= 0 || size < predicted || (size - predicted) % 2 != 0)
+        {
+            throw new InvalidOperationException($"{ModelFile} has windows of {size} notes predicting {predicted}: not context + predicted + context.");
+        }
+        return new WindowShape((size - predicted) / 2, predicted);
     });
 
     // speed: the speed modifier's multiplier of the song speed. njsMultiplier: the extra NJS multiplier of the modifiers
@@ -46,17 +63,19 @@ public static class AccPredictor
 
     private static List<float> PredictNotes(List<float[]> notes)
     {
+        var window = Window.Value;
         var accs = new List<float>(notes.Count);
-        int windows = (notes.Count + NoteInputs.PredictedNotes - 1) / NoteInputs.PredictedNotes;
+        // At least one window: a map shorter than a window is padded with empty notes on both sides
+        int windows = (notes.Count + window.Predicted - 1) / window.Predicted;
         for (int first = 0; first < windows; first += BatchSize)
         {
             int count = Math.Min(BatchSize, windows - first);
-            var input = NamedOnnxValue.CreateFromTensor("input_1",
-                new DenseTensor<float>(NoteInputs.Windows(notes, first, count), new[] { count, NoteInputs.WindowSize, NoteInputs.NoteSize }));
-            using var output = Session.Value!.Run(new[] { input }, new[] { "time_distributed_2" });
+            var input = NamedOnnxValue.CreateFromTensor(InputName,
+                new DenseTensor<float>(NoteInputs.Windows(notes, window, first, count), new[] { count, window.Size, NoteInputs.NoteSize }));
+            using var output = Session.Value!.Run(new[] { input }, new[] { OutputName });
             accs.AddRange(output.First().AsEnumerable<float>().Select(acc => Math.Max(0, acc)));
         }
-        // The last window is padded with empty notes
+        // The last window is padded with empty notes: only the map's notes are kept
         accs.RemoveRange(notes.Count, accs.Count - notes.Count);
         return accs;
     }

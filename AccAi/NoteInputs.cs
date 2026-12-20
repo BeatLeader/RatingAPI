@@ -15,14 +15,16 @@ public enum NoteKind
 
 public record MapNote(double Time, int X, int Y, int Direction, int Color, double Njs, NoteKind Kind);
 
+// The Acc AI's window: each one predicts Predicted notes, from them and the Context notes on each side. Read from the model
+// (AccPredictor): 12 / 8 / 12 (32 notes in) or 32 / 32 / 32 (96 notes in).
+public record WindowShape(int Context, int Predicted)
+{
+    public int Size => Context + Predicted + Context;
+}
+
 // The Acc AI's inputs. They must stay the same as in its training (beatsaber-replays-ai-2/data.py).
 public static class NoteInputs
 {
-    // Each window predicts PredictedNotes notes, from them and the ContextNotes on each side
-    public const int PredictedNotes = 8;
-    public const int ContextNotes = 12;
-    public const int WindowSize = ContextNotes + PredictedNotes + ContextNotes;
-
     // A note: for each color, its cell and direction (one-hot, zeros for the other color's note); 4 time gaps; the NJS; its
     // kind (one-hot)
     private const int Cells = 4 * 3;
@@ -78,14 +80,14 @@ public static class NoteInputs
         values[index + 1] = (float)(Math.Max(0, 2 - gap) / 2);
     }
 
-    // Windows first to first + count - 1, one after the other. Window i predicts the notes from i x PredictedNotes; what's
-    // before the map's first note and after its last is left empty.
-    public static float[] Windows(List<float[]> notes, int first, int count)
+    // Windows first to first + count - 1, one after the other. Window i predicts the notes from i x window.Predicted; what's
+    // before the map's first note and after its last is left empty (zero padding).
+    public static float[] Windows(List<float[]> notes, WindowShape window, int first, int count)
     {
-        var values = new float[count * WindowSize * NoteSize];
-        for (int slot = 0; slot < count * WindowSize; slot++)
+        var values = new float[count * window.Size * NoteSize];
+        for (int slot = 0; slot < count * window.Size; slot++)
         {
-            int note = (first + slot / WindowSize) * PredictedNotes - ContextNotes + slot % WindowSize;
+            int note = (first + slot / window.Size) * window.Predicted - window.Context + slot % window.Size;
             if (note >= 0 && note < notes.Count) notes[note].CopyTo(values, slot * NoteSize);
         }
         return values;
