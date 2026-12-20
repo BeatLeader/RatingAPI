@@ -12,7 +12,7 @@ public static class Farmability
 
     // Off: the predicted acc is the Acc AI's own. Models trained on the top replays of each map already learn how much
     // easier a short map gets with grinding (their best runs), so this can count it twice. Setting Farmability.Enabled.
-    public static bool Enabled { get; set; } = true;
+    public static bool Enabled { get; set; } = false;
 
     // acc: the Acc AI's, 0-1. mapSeconds: real seconds per attempt
     public static double BestRun(double acc, int noteCount, double mapSeconds) => AccAt(MultiplierAt(acc) + Gain(noteCount, mapSeconds));
