@@ -48,6 +48,7 @@ public static class MapRater
             },
             Length = Length(data),
             Njs = map.Njs,
+            Speed = modifier.Speed,
             Breakdown = RatingBreakdown.Compute(ratings.SwingData, prediction, modifier.Speed),
         };
         result.Recalculate();

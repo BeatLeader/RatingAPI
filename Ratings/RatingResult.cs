@@ -28,12 +28,15 @@ public class RatingResult
     public float Njs { get; set; }
     [JsonPropertyName("breakdown")]
     public RatingBreakdown? Breakdown { get; set; }
+    // The modifier's song speed (SpeedModifier): the high ebpm correction of the acc rating is for nomod only
+    [JsonIgnore]
+    public double Speed { get; set; } = 1;
 
     // The acc rating, curve and stars follow from the predicted acc and the Analyzer's values: call after changing those
     public void Recalculate()
     {
         var map = LackMapCalculation;
-        AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating, map.HitDistance, map.HardSwingRatio);
+        AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating, map.HitDistance, map.HardSwingRatio, Speed == 1 ? map.PeakEbpm : 0);
         PointList = AccCurve.Build(new CurveInputs(PredictedAcc, map.SliderPercentage, map.NoteCount, map.NoteSpan));
         RecalculateStars();
     }
