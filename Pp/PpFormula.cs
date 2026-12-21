@@ -3,7 +3,7 @@ namespace RatingAPI.Pp;
 // The pp formula and its settings. PpCalculator uses Current; portaBLe's experiments swap it.
 //   pass pp = PassScale x e^(PassInner x pass^(1 / PassExponent)) - PassOffset, at least 0, x PassAccMultiplier
 //   acc pp  = curve(acc) x AccWeight x acc rating, x MidStarTopMultiplier in scores (not in stars)
-//   tech pp = e^(TechAccExponent x acc) x TechWeight x tech
+//   tech pp = TechWeight x tech
 //   pp      = (pass pp + acc pp + tech pp) x PpMultiplier x LowStarMultiplier
 //   stars   = pp of a 96% score / PpMultiplier / StarDivisor, so PpMultiplier doesn't move them
 // Most values come from portaBLe's balance tuner and its worth measure (Balance/): how much a map pays its players compared
@@ -61,14 +61,9 @@ public class PpFormula
 
     // How steeply acc pp follows the curve around 96%: curve(acc) becomes curve(96%) x (curve(acc) / curve(96%))^power. 1 =
     // the curve as it is. It doesn't move stars, which are read at 96%. By stars, with a straight line between the steps:
-    //   VeryLowStarCurvePower up to VeryLowStarCurveStart, LowStarCurvePower from VeryLowStarCurveEnd to LowStarCurveStart,
-    //   AccCurvePower from LowStarCurveEnd.
+    //   LowStarCurvePower up to LowStarCurveStart, AccCurvePower from LowStarCurveEnd.
     // Under 1 evens pass-heavy maps with others of their stars; top players score far above 96% on the easier maps, whose best
-    // plays it would cut. VeryLowStarCurvePower was 1.08, to lift the best plays on the easiest maps: worth was better without
-    // it, and it made ~3 star Easy maps grinded to 99%+ the best plays of players ranked 1000-20000, far above their others.
-    public double VeryLowStarCurvePower { get; set; } = 1.0;
-    public double VeryLowStarCurveStart { get; set; } = 3.478;
-    public double VeryLowStarCurveEnd { get; set; } = 5.3718;
+    // plays it would cut.
     public double LowStarCurvePower { get; set; } = 1.0;
     public double LowStarCurveStart { get; set; } = 7.1529;
     public double LowStarCurveEnd { get; set; } = 9.6894;
@@ -76,11 +71,6 @@ public class PpFormula
 
     public double CurvePowerAt(float stars)
     {
-        if (stars <= VeryLowStarCurveStart) return VeryLowStarCurvePower;
-        if (stars < VeryLowStarCurveEnd)
-        {
-            return Between(VeryLowStarCurvePower, LowStarCurvePower, stars, VeryLowStarCurveStart, VeryLowStarCurveEnd);
-        }
         if (stars <= LowStarCurveStart) return LowStarCurvePower;
         return stars < LowStarCurveEnd ? Between(LowStarCurvePower, AccCurvePower, stars, LowStarCurveStart, LowStarCurveEnd) : AccCurvePower;
     }
@@ -97,7 +87,7 @@ public class PpFormula
 
     // Mid star top bonus: the best plays on 6-9 star maps paid too little to count among top players' best. Acc pp x (1 +
     // MidStarTopBonus), fading out with the stars (from MidStarTopFull down to MidStarTopStart, and from MidStarTopFullEnd up to
-    // MidStarTopEnd) and with the accuracy (full from the predicted acc + MidStarTopAccAbove, none at - MidStarTopAccBelow).
+    // MidStarTopEnd) and with the accuracy (full from the predicted acc, none MidStarTopAccBelow under it).
     // 0 = off.
     public double MidStarTopBonus { get; set; } = 0.05;
     public double MidStarTopStart { get; set; } = 4.2508;
@@ -105,7 +95,6 @@ public class PpFormula
     public double MidStarTopFullEnd { get; set; } = 8.0;
     public double MidStarTopEnd { get; set; } = 10.5;
     public double MidStarTopAccBelow { get; set; } = 0.03;
-    public double MidStarTopAccAbove { get; set; } = 0;
 
     public float MidStarTopMultiplier(float stars, float accuracy, float predictedAcc)
     {
@@ -115,7 +104,7 @@ public class PpFormula
         double starShare = stars < MidStarTopFull ? Ease((stars - MidStarTopStart) / (MidStarTopFull - MidStarTopStart))
             : stars > MidStarTopFullEnd ? Ease((MidStarTopEnd - stars) / (MidStarTopEnd - MidStarTopFullEnd))
             : 1;
-        double accShare = Ease((accuracy - start) / (MidStarTopAccBelow + MidStarTopAccAbove));
+        double accShare = Ease((accuracy - start) / MidStarTopAccBelow);
         return 1 + (float)(MidStarTopBonus * starShare * accShare);
     }
 
@@ -129,19 +118,17 @@ public class PpFormula
     // ---- Tech ---------------------------------------------------------------------------------------------------------------
 
     public double TechWeight { get; set; } = 4.0961;
-    // 0: tech pp doesn't follow the accuracy
-    public double TechAccExponent { get; set; } = 0;
 
     // Above TechTopKnee tech (about the 89th percentile), each point counts TechTopSlope (1 = off). In the Analyzer's tech unit:
     // it follows its tech scaler.
     public double TechTopKnee { get; set; } = 6.2754;
     public double TechTopSlope { get; set; } = 0.7;
 
-    public float TechPp(float accuracy, float techRating)
+    public float TechPp(float techRating)
     {
         if (!(techRating > 0)) return 0;
         float tech = techRating > TechTopKnee ? (float)(TechTopKnee + (techRating - TechTopKnee) * TechTopSlope) : techRating;
-        return MathF.Exp((float)TechAccExponent * accuracy) * (float)TechWeight * tech;
+        return (float)TechWeight * tech;
     }
 
     // ---- Stars --------------------------------------------------------------------------------------------------------------

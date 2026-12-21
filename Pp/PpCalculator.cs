@@ -29,7 +29,7 @@ public static class PpCalculator
         // The acc curve power leaves the curve as it is at StarAccuracy
         float pp = formula.PassPp(ratings.PassRating) * formula.PassAccMultiplier(StarAccuracy, ratings.PredictedAcc)
             + formula.AccPp(AccCurve.ValueAt(StarAccuracy, ratings.Curve), ratings.AccRating)
-            + formula.TechPp(StarAccuracy, ratings.TechRating);
+            + formula.TechPp(ratings.TechRating);
         return formula.StarsFromPp(pp);
     }
 
@@ -61,7 +61,7 @@ public static class PpCalculator
         return (
             formula.PassPp(ratings.PassRating * multiplier) * formula.PassAccMultiplier(accuracy, ratings.PredictedAcc),
             formula.AccPp(curve, ratings.AccRating * multiplier) * formula.MidStarTopMultiplier(map.Stars, accuracy, ratings.PredictedAcc),
-            formula.TechPp(accuracy, ratings.TechRating * multiplier));
+            formula.TechPp(ratings.TechRating * multiplier));
     }
 
     private static float Total(float pp, float stars)

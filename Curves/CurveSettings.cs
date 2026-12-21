@@ -45,14 +45,63 @@ public class CurveSettings
         new CurveRow { PredictedAcc = 0.995, A = 0.99,    C = 0.00,  K = 4.86, W = 0.60, K2 = 2.88, P2 = 2.46, RatingC = -1.20 },
     };
 
-    // Above 1 the curve would go down
-    public double MaxC { get; set; } = 1;
-
     // ---- Slider tilt. Maps with many sliders were worth more than others of their stars, while their top scores sit as close
     // to the predicted acc. Their curve is multiplied by e^(SliderTilt x slider share x (acc - predicted acc) in %), up to
     // SliderTiltRange from the predicted acc: higher above it, lower under it. 0 = off.
     public double SliderTilt { get; set; } = 0.2;
     public double SliderTiltRange { get; set; } = 0.015;
+
+    // ---- Easy top. Two bonuses to the top of the easiest maps' curves, which paid top players little for scores the players far
+    // below them don't reach. Only in scores: the stars (read at 96%) and the acc rating don't move.
+
+    // Above EasyTopStart, which few players past rank 2500 reach: x (1 + EasyTopBonus x ((acc - EasyTopStart) /
+    // (1 - EasyTopStart))^EasyTopPower). Full from EasyTopFullAcc predicted acc, none under EasyTopMinAcc. It makes up for the
+    // low note nerfs of the tiniest maps, so it's full up to EasyTopFullNotes color notes and falls (with their logarithm) to
+    // EasyTopOtherShare of it from EasyTopOtherNotes: full on 90-185 note maps, their 99.8%+ scores stood out (700pp at 2.9
+    // stars). 0 = off.
+    public double EasyTopBonus { get; set; } = 0.282;
+    public double EasyTopStart { get; set; } = 0.993;
+    public double EasyTopPower { get; set; } = 1.5;
+    public double EasyTopMinAcc { get; set; } = 0.99;
+    public double EasyTopFullAcc { get; set; } = 0.995;
+    public double EasyTopFullNotes { get; set; } = 25;
+    public double EasyTopOtherNotes { get; set; } = 60;
+    public double EasyTopOtherShare { get; set; } = 0.3;
+
+    // Around 3-4.5 stars, whose best plays paid less than those of the maps on either side: x (1 + EasyLift), from none at the
+    // predicted acc to full EasyLiftRange above it. It stops growing there, so a map whose best score is far above its
+    // predicted acc doesn't stand out. By predicted acc: none up to EasyLiftStart, full from EasyLiftFull to EasyLiftFullEnd, none
+    // from EasyLiftEnd. 0 = off.
+    public double EasyLift { get; set; } = 0.06;
+    public double EasyLiftRange { get; set; } = 0.0025;
+    public double EasyLiftStart { get; set; } = 0.987;
+    public double EasyLiftFull { get; set; } = 0.991;
+    public double EasyLiftFullEnd { get; set; } = 0.994;
+    public double EasyLiftEnd { get; set; } = 0.9965;
+
+    // The curve's multiplier at acc. notes: color notes, 0 = unknown.
+    public double EasyTopMultiplier(double predictedAcc, double acc, int notes) =>
+        TinyMapTop(predictedAcc, acc, notes) * EasyMapLift(predictedAcc, acc);
+
+    private double TinyMapTop(double predictedAcc, double acc, int notes)
+    {
+        if (EasyTopBonus == 0 || acc <= EasyTopStart || predictedAcc <= EasyTopMinAcc) return 1;
+        double mapShare = Share(predictedAcc, EasyTopMinAcc, EasyTopFullAcc);
+        double otherNotes = notes > 0 ? Share(Math.Log(notes), Math.Log(EasyTopFullNotes), Math.Log(EasyTopOtherNotes)) : 1;
+        mapShare *= 1 + (EasyTopOtherShare - 1) * otherNotes;
+        return 1 + EasyTopBonus * mapShare * Math.Pow((acc - EasyTopStart) / (1 - EasyTopStart), EasyTopPower);
+    }
+
+    private double EasyMapLift(double predictedAcc, double acc)
+    {
+        if (EasyLift == 0 || acc <= predictedAcc) return 1;
+        double mapShare = Math.Min(Share(predictedAcc, EasyLiftStart, EasyLiftFull), 1 - Share(predictedAcc, EasyLiftFullEnd, EasyLiftEnd));
+        double t = Share(acc, predictedAcc, predictedAcc + EasyLiftRange);
+        return 1 + EasyLift * mapShare * t * t * (3 - 2 * t);
+    }
+
+    // 0 at start to 1 at end
+    private static double Share(double value, double start, double end) => Math.Clamp((value - start) / (end - start), 0, 1);
 
     // ---- Low note and length nerf. Maps with few notes and short maps are worth too much for how easily they're grinded to
     // 100%. The whole curve is multiplied by both factors, so it stays smooth; each is 1 at most. Pass and tech pp aren't
@@ -60,7 +109,7 @@ public class CurveSettings
 
     // 1 - (1 - LowNoteRefMultiplier) x ln(LowNoteStart / notes) / ln(LowNoteStart / LowNoteRefNotes), at least
     // LowNoteMinMultiplier, under LowNoteStart color notes (0 = off).
-    // Fitted on the worth by note count and length with the Acc AI without Farmability, which left grinding to these nerfs.
+    // Fitted on the worth by note count and length with the Acc AI's own predicted acc, which leaves grinding to these nerfs.
     public double LowNoteStart { get; set; } = 450;
     public double LowNoteRefNotes { get; set; } = 20;
     public double LowNoteRefMultiplier { get; set; } = 0.93;
@@ -69,7 +118,7 @@ public class CurveSettings
     // A second, steeper nerf of the same form under VeryLowNoteStart color notes (0 = off), on top of the low note one. The
     // tiniest maps are grinded to 100% by players far below the top: their best plays stood out of mid-rank players' top
     // scores. Starts low so it leaves the maps of a few hundred notes alone, which LowNoteStart already balances on the worth.
-    // x0.85 at 20 notes (x0.79 with the low note nerf): their best plays back about where they were with Farmability.
+    // x0.85 at 20 notes (x0.79 with the low note nerf).
     public double VeryLowNoteStart { get; set; } = 50;
     public double VeryLowNoteRefNotes { get; set; } = 20;
     public double VeryLowNoteRefMultiplier { get; set; } = 0.85;
@@ -119,12 +168,12 @@ public class CurveSettings
             {
                 PredictedAcc = predictedAcc,
                 A = Mix(a.A, b.A),
-                C = Math.Min(Mix(a.C, b.C), MaxC),
+                C = Mix(a.C, b.C),
                 K = Mix(a.K, b.K),
                 W = Mix(a.W, b.W),
                 K2 = Mix(a.K2, b.K2),
                 P2 = Mix(a.P2, b.P2),
-                RatingC = Math.Min(Mix(a.RatingC ?? a.C, b.RatingC ?? b.C), MaxC),
+                RatingC = Mix(a.RatingC ?? a.C, b.RatingC ?? b.C),
             };
         }
     }

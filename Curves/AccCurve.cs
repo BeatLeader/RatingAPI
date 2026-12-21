@@ -61,7 +61,7 @@ public static class AccCurve
 
         double ValueAt(double acc)
         {
-            double value = shape == null ? BaseValue(acc) : ShapedValue(shape, acc);
+            double value = shape == null ? BaseValue(acc) : ShapedValue(shape, acc) * settings.EasyTopMultiplier(map.PredictedAcc, acc, map.NoteCount);
             if (tilt == 0) return value;
             double distance = Math.Clamp(acc - map.PredictedAcc, -settings.SliderTiltRange, settings.SliderTiltRange);
             return value * Math.Exp(tilt * distance * 100);
@@ -116,7 +116,7 @@ public static class AccCurve
         return above.y + t * (below.y - above.y);
     }
 
-    // The curve of the maps with this predicted acc at acc, without the slider tilt and the low note nerf. What the acc
+    // The curve of the maps with this predicted acc at acc, without the slider tilt, the easy top and the low note nerf. What the acc
     // rating reads, with the rows' RatingC.
     public static double RatingValue(double predictedAcc, double acc)
     {

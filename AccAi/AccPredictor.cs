@@ -59,10 +59,7 @@ public static class AccPredictor
 
         var noteAccs = PredictNotes(NoteInputs.Encode(notes, speed, njsMultiplier));
         var noteTimes = notes.Select(n => n.Time).ToList();
-        double runAcc = RunAccuracy(noteAccs, NoteInputs.ChainLinkScore(map));
-        double mapSeconds = (noteTimes[^1] - noteTimes[0] + 4) / speed + 2;
-        double mapAcc = Farmability.Enabled ? Farmability.BestRun(runAcc, noteAccs.Count, mapSeconds) : runAcc;
-        return new AccPrediction(mapAcc, noteAccs, noteTimes);
+        return new AccPrediction(RunAccuracy(noteAccs, NoteInputs.ChainLinkScore(map)), noteAccs, noteTimes);
     }
 
     private static List<float> PredictNotes(List<float[]> notes)
