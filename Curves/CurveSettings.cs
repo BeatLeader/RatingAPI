@@ -66,6 +66,15 @@ public class CurveSettings
     public double LowNoteRefMultiplier { get; set; } = 0.93;
     public double LowNoteMinMultiplier { get; set; } = 0.93;
 
+    // A second, steeper nerf of the same form under VeryLowNoteStart color notes (0 = off), on top of the low note one. The
+    // tiniest maps are grinded to 100% by players far below the top: their best plays stood out of mid-rank players' top
+    // scores. Starts low so it leaves the maps of a few hundred notes alone, which LowNoteStart already balances on the worth.
+    // x0.85 at 20 notes (x0.79 with the low note nerf): their best plays back about where they were with Farmability.
+    public double VeryLowNoteStart { get; set; } = 50;
+    public double VeryLowNoteRefNotes { get; set; } = 20;
+    public double VeryLowNoteRefMultiplier { get; set; } = 0.85;
+    public double VeryLowNoteMinMultiplier { get; set; } = 0.8;
+
     // The same with the real seconds between the first and the last note, under ShortStart (0 = off). In real time, so FS and
     // SF, which are shorter grinds, are nerfed more and SS less.
     public double ShortStart { get; set; } = 300;
@@ -77,7 +86,8 @@ public class CurveSettings
     public double LowNoteMultiplier(int notes, double span) => LowNoteFactor(notes) * ShortFactor(span);
 
     public double LowNoteFactor(int notes) =>
-        LogNerf(notes, LowNoteStart, LowNoteRefNotes, LowNoteRefMultiplier, LowNoteMinMultiplier);
+        LogNerf(notes, LowNoteStart, LowNoteRefNotes, LowNoteRefMultiplier, LowNoteMinMultiplier)
+        * LogNerf(notes, VeryLowNoteStart, VeryLowNoteRefNotes, VeryLowNoteRefMultiplier, VeryLowNoteMinMultiplier);
 
     public double ShortFactor(double span) =>
         LogNerf(span, ShortStart, ShortRefSpan, ShortRefMultiplier, ShortMinMultiplier);

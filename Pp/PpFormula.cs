@@ -15,7 +15,7 @@ public class PpFormula
     public PpFormula Clone() => (PpFormula)MemberwiseClone();
 
     // Keeps the players' pp where it is when the formula changes it. Retune it then.
-    public double PpMultiplier { get; set; } = 1.0246;
+    public double PpMultiplier { get; set; } = 1.0219;
 
     // ---- Pass ---------------------------------------------------------------------------------------------------------------
 
@@ -64,8 +64,9 @@ public class PpFormula
     //   VeryLowStarCurvePower up to VeryLowStarCurveStart, LowStarCurvePower from VeryLowStarCurveEnd to LowStarCurveStart,
     //   AccCurvePower from LowStarCurveEnd.
     // Under 1 evens pass-heavy maps with others of their stars; top players score far above 96% on the easier maps, whose best
-    // plays it would cut.
-    public double VeryLowStarCurvePower { get; set; } = 1.08;
+    // plays it would cut. VeryLowStarCurvePower was 1.08, to lift the best plays on the easiest maps: worth was better without
+    // it, and it made ~3 star Easy maps grinded to 99%+ the best plays of players ranked 1000-20000, far above their others.
+    public double VeryLowStarCurvePower { get; set; } = 1.0;
     public double VeryLowStarCurveStart { get; set; } = 3.478;
     public double VeryLowStarCurveEnd { get; set; } = 5.3718;
     public double LowStarCurvePower { get; set; } = 1.0;
