@@ -56,9 +56,11 @@ public class CurveSettings
 
     // Above EasyTopStart, which few players past rank 2500 reach: x (1 + EasyTopBonus x ((acc - EasyTopStart) /
     // (1 - EasyTopStart))^EasyTopPower). Full from EasyTopFullAcc predicted acc, none under EasyTopMinAcc. It makes up for the
-    // low note nerfs of the tiniest maps, so it's full up to EasyTopFullNotes color notes and falls (with their logarithm) to
-    // EasyTopOtherShare of it from EasyTopOtherNotes: full on 90-185 note maps, their 99.8%+ scores stood out (700pp at 2.9
-    // stars). 0 = off.
+    // low note nerfs of the tiniest and easiest maps (Quiet Water Easy), the others get EasyTopOtherShare of it: full on 90-185
+    // note maps, their 99.8%+ scores stood out (700pp at 2.9 stars). Full up to EasyTopFullNotes color notes, falling (with
+    // their logarithm) until EasyTopOtherNotes, and from EasyTopTinyFullAcc predicted acc, falling until EasyTopTinyMinAcc: the
+    // tiny maps that are a bit harder stood out too (640pp at 2.5 stars). SF, predicted a bit lower, gets less of it than nomod on
+    // Quiet Water Easy: intended, it's a shorter grind. 0 = off.
     public double EasyTopBonus { get; set; } = 0.282;
     public double EasyTopStart { get; set; } = 0.993;
     public double EasyTopPower { get; set; } = 1.5;
@@ -66,6 +68,8 @@ public class CurveSettings
     public double EasyTopFullAcc { get; set; } = 0.995;
     public double EasyTopFullNotes { get; set; } = 25;
     public double EasyTopOtherNotes { get; set; } = 60;
+    public double EasyTopTinyMinAcc { get; set; } = 0.9948;
+    public double EasyTopTinyFullAcc { get; set; } = 0.9965;
     public double EasyTopOtherShare { get; set; } = 0.3;
 
     // Around 3-4.5 stars, whose best plays paid less than those of the maps on either side: x (1 + EasyLift), from none at the
@@ -87,8 +91,9 @@ public class CurveSettings
     {
         if (EasyTopBonus == 0 || acc <= EasyTopStart || predictedAcc <= EasyTopMinAcc) return 1;
         double mapShare = Share(predictedAcc, EasyTopMinAcc, EasyTopFullAcc);
-        double otherNotes = notes > 0 ? Share(Math.Log(notes), Math.Log(EasyTopFullNotes), Math.Log(EasyTopOtherNotes)) : 1;
-        mapShare *= 1 + (EasyTopOtherShare - 1) * otherNotes;
+        double fewNotes = notes > 0 ? 1 - Share(Math.Log(notes), Math.Log(EasyTopFullNotes), Math.Log(EasyTopOtherNotes)) : 0;
+        double tiny = fewNotes * Share(predictedAcc, EasyTopTinyMinAcc, EasyTopTinyFullAcc);
+        mapShare *= EasyTopOtherShare + (1 - EasyTopOtherShare) * tiny;
         return 1 + EasyTopBonus * mapShare * Math.Pow((acc - EasyTopStart) / (1 - EasyTopStart), EasyTopPower);
     }
 
