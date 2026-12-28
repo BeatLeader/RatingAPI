@@ -37,7 +37,7 @@ public class RatingResult
     {
         var map = LackMapCalculation;
         AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating, map.HitDistance, map.HardSwingRatio, Speed == 1 ? map.PeakEbpm : 0,
-            Speed == 1 ? map.TechRating : 0);
+            Speed == 1 ? map.TechRating : 0, map.OneSaber);
         PointList = AccCurve.Build(new CurveInputs(PredictedAcc, map.SliderPercentage, map.NoteCount, map.NoteSpan));
         RecalculateStars();
     }
@@ -72,6 +72,9 @@ public class LackMapCalculation
     // The fastest 4 swings in a row of a hand, on average, in effective BPM
     [JsonPropertyName("peak_ebpm")]
     public double PeakEbpm { get; set; }
+    // A OneSaber map (AccRating.OneSaberAcc)
+    [JsonPropertyName("one_saber")]
+    public bool OneSaber { get; set; }
     [JsonPropertyName("statistics")]
     public Statistics Statistics { get; set; } = new();
 }

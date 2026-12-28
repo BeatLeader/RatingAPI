@@ -16,10 +16,37 @@ public static class AccRating
     // ---- Effective acc ----------------------------------------------------------------------------------------------------------
 
     // Hard maps: under this predicted acc, top players fall further behind the prediction the harder the map gets. Slope x the
-    // distance below the knee, down to the floor (the edge of the fitted data).
+    // distance below the knee, down to the floor (the edge of the fitted data). The slope was 0.6 with the previous Acc AI. The
+    // current one (model_sleep_bl_new) predicts these maps up to 0.4 points lower, so 0.6 gave 13-15 star BE plays of 800-858pp,
+    // and 0.3 still 9 plays above 800pp.
     public static double HardMapKnee { get; set; } = 0.9675;
-    public static double HardMapSlope { get; set; } = 0.6;
+    public static double HardMapSlope { get; set; } = 0.15;
     public static double HardMapFloor { get; set; } = 0.95;
+    // Easy maps: the effective acc is raised by the slope x the distance above EasyMapKnee up to EasyMapPeak, then less and less
+    // until EasyMapEnd. The Acc AI from model_sleep_bl_new predicts 99-99.5% maps up to 0.3 points lower than the one the easy map
+    // settings (CurveSettings.EasyTop*, EasyLift*) were fitted on: their stars rose 5-17% and the best plays of mid rank players
+    // went back to 3 star Easy maps (RTX 20000, Thunder, Burn). The tiniest maps (Quiet Water, 99.6%) moved little, so it ends
+    // before them. Ranks 1000-20000 whose best play is under 4 stars: 96 without it, 65 with it (68 with the previous Acc AI). 0 = off.
+    public static double EasyMapKnee { get; set; } = 0.988;
+    public static double EasyMapPeak { get; set; } = 0.9935;
+    public static double EasyMapEnd { get; set; } = 0.9962;
+    public static double EasyMapSlope { get; set; } = 0.3;
+
+    public static double EasyMap(double predictedAcc)
+    {
+        if (EasyMapSlope == 0 || !(predictedAcc > EasyMapKnee) || !(predictedAcc < EasyMapEnd)) return 0;
+        double peak = EasyMapSlope * (EasyMapPeak - EasyMapKnee);
+        return predictedAcc <= EasyMapPeak ? EasyMapSlope * (predictedAcc - EasyMapKnee)
+            : peak * (EasyMapEnd - predictedAcc) / (EasyMapEnd - EasyMapPeak);
+    }
+
+    // OneSaber maps: the effective acc raised by this. The Acc AI from model_sleep_bl_new predicts them 0.43 points lower than
+    // the previous one (median), which fits the acc of their top 50, but those are weaker players than on Standard maps: their
+    // plays paid well above the same players' Standard plays (OneSaber plays in the top 20,000's top 10s 1,648 -> 7,364). 0.007
+    // brings them back to the previous Acc AI's: OneSaber pp over the player's own 10th best, median 0.874 -> 0.771 (0.775 before,
+    // Standard 0.805), 99th percentile 1.185 -> 1.075 (1.064). 0.0043 matched the Standard median, but its top stayed high
+    // (1.114). 0 = off.
+    public static double OneSaberAcc { get; set; } = 0.007;
 
     // Movement and high pass: the Acc AI predicts the accuracy of the notes that are cut, but players also lose acc to misses
     // and bad cuts where the hands travel far or the pass is very high.
@@ -60,7 +87,7 @@ public static class AccRating
     // The predicted acc the acc rating uses. A pass rating, hit distance, peak ebpm or tech of 0 leaves its correction out.
     // ebpmSlope, techSlope: instead of HighEbpmSlope and HighTechSlope (portaBLe's balance tuner)
     public static double EffectiveAcc(double predictedAcc, double passRating, double hitDistance, double peakEbpm, double? ebpmSlope = null,
-        double highTechRating = 0, double? techSlope = null)
+        double highTechRating = 0, double? techSlope = null, bool oneSaber = false)
     {
         double hardMap = HardMapSlope * Math.Max(0, HardMapKnee - Math.Max(predictedAcc, HardMapFloor));
         double hitDistanceShare = Math.Max(HitDistanceEasyShare,
@@ -69,7 +96,7 @@ public static class AccRating
         double highPass = HighPassSlope * Math.Max(0, passRating - HighPassKnee);
         double speed = HighEbpm(peakEbpm, ebpmSlope ?? HighEbpmSlope);
         double tech = HighTech(highTechRating, techSlope ?? HighTechSlope);
-        return predictedAcc - hardMap - movement - highPass - speed - tech;
+        return predictedAcc + EasyMap(predictedAcc) + (oneSaber ? OneSaberAcc : 0) - hardMap - movement - highPass - speed - tech;
     }
 
     // ---- Hard swings ------------------------------------------------------------------------------------------------------------
@@ -90,12 +117,12 @@ public static class AccRating
 
     // ---- The rating -------------------------------------------------------------------------------------------------------------
 
-    // highTechRating: the tech of the high tech correction, 0 for none (speed modifiers)
+    // highTechRating: the tech of the high tech correction, 0 for none (speed modifiers). oneSaber: a OneSaber map (OneSaberAcc)
     public static double Rate(double predictedAcc, double passRating, double techRating, double hitDistance, double hardSwingRatio, double peakEbpm,
-        double highTechRating = 0)
+        double highTechRating = 0, bool oneSaber = false)
     {
         double rating = predictedAcc > 0
-            ? Scale / CurveValue(predictedAcc, EffectiveAcc(predictedAcc, passRating, hitDistance, peakEbpm, null, highTechRating) + Offset) * HardSwingMultiplier(passRating, hardSwingRatio)
+            ? Scale / CurveValue(predictedAcc, EffectiveAcc(predictedAcc, passRating, hitDistance, peakEbpm, null, highTechRating, null, oneSaber) + Offset) * HardSwingMultiplier(passRating, hardSwingRatio)
             : WithoutPrediction(passRating, techRating);
         return double.IsFinite(rating) ? rating : 0;
     }

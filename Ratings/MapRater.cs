@@ -44,6 +44,7 @@ public static class MapRater
                 NoteCount = data.Notes.Count,
                 NoteSpan = NoteSpan(data, modifier.Speed),
                 PeakEbpm = ratings.PeakSustainedEBPM,
+                OneSaber = string.Equals(map.Mode, "OneSaber", StringComparison.OrdinalIgnoreCase),
                 Statistics = ratings.Statistics,
             },
             Length = Length(data),

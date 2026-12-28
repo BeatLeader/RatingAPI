@@ -109,28 +109,41 @@ public class PpFormula
     }
 
     // Top multiplier: the best plays' pp above 96% grew slower on high tech maps and on maps whose pass pays little of their pp
-    // (acc maps), and faster where pass pays much, against maps of the same stars: the predicted acc is too optimistic on high
-    // tech maps and too pessimistic on high pass ones for the best players, who alone get near it. Acc pp x (1 + TopTechBonus x
-    // tech points above TopTechKnee, at most TopTechCap points, - TopPassShareSlope x (pass share - TopPassShareCenter), within
-    // +-TopPassShareRange), fading with the accuracy as MidStarTopMultiplier does (full from the predicted acc, none
-    // TopAccBelow under it), so the pp of scores further from it barely move. Pass share: of the pp of a 96% score
-    // (PreparedRatings.PassShare). Fit on the top 20 plays of 6+ star maps. 0 = off.
+    // (acc maps), against maps of the same stars: the predicted acc is too optimistic there for the best players, who alone get
+    // near it. Acc pp x (1 + TopTechBonus x tech points above TopTechKnee, at most TopTechCap points, - TopPassShareSlope x
+    // (pass share - TopPassShareCenter), within -TopPassShareRange and +TopPassShareRangeAbove, x the star fade), fading with the
+    // accuracy as MidStarTopMultiplier does (full from the predicted acc, none TopAccBelow under it), so the pp of scores further
+    // from it barely move. Pass share: of the pp of a 96% score (PreparedRatings.PassShare). 0 = off.
+    // The acc part (slope 2, at most +8% for a pass share of 5% or less, from 6 to 7.5 nomod stars, pass maps unchanged) brought
+    // the acc-heavy maps' ceiling (Balance Goals) from -4.0% to -1.8% against maps of the same stars. Without the cap and the star
+    // fade, single plays rose up to 80pp (easy maps and speed modifiers have a low pass share too); two-sided, it took pp from the
+    // high star maps and the top 100's progression fell from 0.59 to 0.38. The tech part is off: speed weighted tech did it.
     public double TopTechBonus { get; set; } = 0;
     public double TopTechKnee { get; set; } = 5;
     public double TopTechCap { get; set; } = 2.5;
-    public double TopPassShareSlope { get; set; } = 0;
+    public double TopPassShareSlope { get; set; } = 2;
     public double TopPassShareCenter { get; set; } = 0.09;
-    public double TopPassShareRange { get; set; } = 0.06;
+    public double TopPassShareRange { get; set; } = 0.04;
+    // Above the center (pass maps, which take pp off), instead of TopPassShareRange. 0: acc maps gain, the others keep their pp.
+    public double TopPassShareRangeAbove { get; set; } = 0;
     public double TopAccBelow { get; set; } = 0.03;
+    // The pass share part fades in with the stars: none under TopStarStart, full from TopStarFull. Easy maps have a low pass
+    // share too, and the top players' best plays went to them. TopStarFull 0 = no fade.
+    public double TopStarStart { get; set; } = 6;
+    public double TopStarFull { get; set; } = 7.5;
 
-    public float TopMultiplier(float accuracy, float predictedAcc, float techRating, float passShare)
+    public float TopMultiplier(float stars, float accuracy, float predictedAcc, float techRating, float passShare)
     {
         if ((TopTechBonus == 0 && TopPassShareSlope == 0) || !(predictedAcc > 0)) return 1;
         double start = predictedAcc - TopAccBelow;
         if (!(accuracy > start)) return 1;
         double tech = techRating > 0 ? Math.Clamp(techRating - TopTechKnee, 0, TopTechCap) : 0;
-        double pass = Math.Clamp(passShare - TopPassShareCenter, -TopPassShareRange, TopPassShareRange);
-        double bonus = TopTechBonus * tech - TopPassShareSlope * pass;
+        double pass = Math.Clamp(passShare - TopPassShareCenter, -TopPassShareRange, TopPassShareRangeAbove);
+        double starShare = TopStarFull <= 0 ? 1
+            : stars <= TopStarStart ? 0
+            : stars >= TopStarFull ? 1
+            : Ease((stars - TopStarStart) / (TopStarFull - TopStarStart));
+        double bonus = TopTechBonus * tech - TopPassShareSlope * pass * starShare;
         return 1 + (float)(bonus * Ease((accuracy - start) / TopAccBelow));
     }
 

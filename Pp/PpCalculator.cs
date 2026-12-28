@@ -48,18 +48,19 @@ public static class PpCalculator
         if (accuracy <= 0 || accuracy > 1 || modifiers.Contains("NF")) return default;
 
         var played = speed ?? nomod;
-        var (pass, acc, tech) = Parts(accuracy, played, ModifierMultipliers.Total(modifiers));
+        var (pass, acc, tech) = Parts(accuracy, played, ModifierMultipliers.Total(modifiers), nomod.Stars);
         float pp = Total(pass + acc + tech, played.Stars);
         float sum = pass + acc + tech;
         float share = sum > 0 ? pp / sum : 0;
 
-        var (nomodPass, nomodAcc, nomodTech) = Parts(accuracy, nomod, 1);
+        var (nomodPass, nomodAcc, nomodTech) = Parts(accuracy, nomod, 1, nomod.Stars);
         float nomodPp = Total(nomodPass + nomodAcc + nomodTech, nomod.Stars);
         return new ScorePp(pp, pp - nomodPp, pass * share, acc * share, tech * share);
     }
 
-    // The pass, acc and tech pp before PpFormula.PpMultiplier. multiplier: the modifiers', on the ratings
-    private static (float Pass, float Acc, float Tech) Parts(float accuracy, PreparedRatings map, float multiplier)
+    // The pass, acc and tech pp before PpFormula.PpMultiplier. multiplier: the modifiers', on the ratings. nomodStars: the
+    // map's stars without modifiers, for TopMultiplier's star fade (a speed modifier on a 6 star map isn't a harder acc map)
+    private static (float Pass, float Acc, float Tech) Parts(float accuracy, PreparedRatings map, float multiplier, float nomodStars)
     {
         var formula = PpFormula.Current;
         var ratings = map.Ratings;
@@ -67,7 +68,7 @@ public static class PpCalculator
         return (
             formula.PassPp(ratings.PassRating * multiplier) * formula.PassAccMultiplier(accuracy, ratings.PredictedAcc),
             formula.AccPp(curve, ratings.AccRating * multiplier) * formula.MidStarTopMultiplier(map.Stars, accuracy, ratings.PredictedAcc)
-                * formula.TopMultiplier(accuracy, ratings.PredictedAcc, ratings.TechRating, map.PassShare),
+                * formula.TopMultiplier(nomodStars, accuracy, ratings.PredictedAcc, ratings.TechRating, map.PassShare),
             formula.TechPp(ratings.TechRating * multiplier));
     }
 
