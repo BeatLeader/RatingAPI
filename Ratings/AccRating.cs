@@ -46,9 +46,21 @@ public static class AccRating
     public static double HighEbpm(double peakEbpm, double slope) =>
         Math.Min(slope * Math.Max(0, peakEbpm - HighEbpmKnee) / 100, HighEbpmCap);
 
-    // The predicted acc the acc rating uses. A pass rating, hit distance or peak ebpm of 0 leaves its correction out.
-    // ebpmSlope: instead of HighEbpmSlope (portaBLe's balance tuner)
-    public static double EffectiveAcc(double predictedAcc, double passRating, double hitDistance, double peakEbpm, double? ebpmSlope = null)
+    // Tech maps: the top players fall short of the prediction on maps with a high tech rating, at every rank from 1 to 10,000
+    // (portaBLe Balance Goals: their specialists' ceiling and worth by rank). Acc per tech point above the knee, up to the cap.
+    // Nomod only, as the high ebpm one. 0 = off.
+    public static double HighTechKnee { get; set; } = 5.5;
+    public static double HighTechSlope { get; set; } = 0;
+    public static double HighTechCap { get; set; } = 0.0075;
+
+    // The high tech correction with this slope
+    public static double HighTech(double techRating, double slope) =>
+        Math.Min(slope * Math.Max(0, techRating - HighTechKnee), HighTechCap);
+
+    // The predicted acc the acc rating uses. A pass rating, hit distance, peak ebpm or tech of 0 leaves its correction out.
+    // ebpmSlope, techSlope: instead of HighEbpmSlope and HighTechSlope (portaBLe's balance tuner)
+    public static double EffectiveAcc(double predictedAcc, double passRating, double hitDistance, double peakEbpm, double? ebpmSlope = null,
+        double highTechRating = 0, double? techSlope = null)
     {
         double hardMap = HardMapSlope * Math.Max(0, HardMapKnee - Math.Max(predictedAcc, HardMapFloor));
         double hitDistanceShare = Math.Max(HitDistanceEasyShare,
@@ -56,7 +68,8 @@ public static class AccRating
         double movement = HitDistanceSlope * Math.Max(0, Math.Min(hitDistance, HitDistanceCap) - HitDistanceKnee) * hitDistanceShare;
         double highPass = HighPassSlope * Math.Max(0, passRating - HighPassKnee);
         double speed = HighEbpm(peakEbpm, ebpmSlope ?? HighEbpmSlope);
-        return predictedAcc - hardMap - movement - highPass - speed;
+        double tech = HighTech(highTechRating, techSlope ?? HighTechSlope);
+        return predictedAcc - hardMap - movement - highPass - speed - tech;
     }
 
     // ---- Hard swings ------------------------------------------------------------------------------------------------------------
@@ -77,10 +90,12 @@ public static class AccRating
 
     // ---- The rating -------------------------------------------------------------------------------------------------------------
 
-    public static double Rate(double predictedAcc, double passRating, double techRating, double hitDistance, double hardSwingRatio, double peakEbpm)
+    // highTechRating: the tech of the high tech correction, 0 for none (speed modifiers)
+    public static double Rate(double predictedAcc, double passRating, double techRating, double hitDistance, double hardSwingRatio, double peakEbpm,
+        double highTechRating = 0)
     {
         double rating = predictedAcc > 0
-            ? Scale / CurveValue(predictedAcc, EffectiveAcc(predictedAcc, passRating, hitDistance, peakEbpm) + Offset) * HardSwingMultiplier(passRating, hardSwingRatio)
+            ? Scale / CurveValue(predictedAcc, EffectiveAcc(predictedAcc, passRating, hitDistance, peakEbpm, null, highTechRating) + Offset) * HardSwingMultiplier(passRating, hardSwingRatio)
             : WithoutPrediction(passRating, techRating);
         return double.IsFinite(rating) ? rating : 0;
     }

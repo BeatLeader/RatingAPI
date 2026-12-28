@@ -2,7 +2,7 @@ namespace RatingAPI.Pp;
 
 // The pp formula and its settings. PpCalculator uses Current; portaBLe's experiments swap it.
 //   pass pp = PassScale x e^(PassInner x pass^(1 / PassExponent)) - PassOffset, at least 0, x PassAccMultiplier
-//   acc pp  = curve(acc) x AccWeight x acc rating, x MidStarTopMultiplier in scores (not in stars)
+//   acc pp  = curve(acc) x AccWeight x acc rating, x MidStarTopMultiplier and TopMultiplier in scores (not in stars)
 //   tech pp = TechWeight x tech
 //   pp      = (pass pp + acc pp + tech pp) x PpMultiplier x LowStarMultiplier
 //   stars   = pp of a 96% score / PpMultiplier / StarDivisor, so PpMultiplier doesn't move them
@@ -106,6 +106,32 @@ public class PpFormula
             : 1;
         double accShare = Ease((accuracy - start) / MidStarTopAccBelow);
         return 1 + (float)(MidStarTopBonus * starShare * accShare);
+    }
+
+    // Top multiplier: the best plays' pp above 96% grew slower on high tech maps and on maps whose pass pays little of their pp
+    // (acc maps), and faster where pass pays much, against maps of the same stars: the predicted acc is too optimistic on high
+    // tech maps and too pessimistic on high pass ones for the best players, who alone get near it. Acc pp x (1 + TopTechBonus x
+    // tech points above TopTechKnee, at most TopTechCap points, - TopPassShareSlope x (pass share - TopPassShareCenter), within
+    // +-TopPassShareRange), fading with the accuracy as MidStarTopMultiplier does (full from the predicted acc, none
+    // TopAccBelow under it), so the pp of scores further from it barely move. Pass share: of the pp of a 96% score
+    // (PreparedRatings.PassShare). Fit on the top 20 plays of 6+ star maps. 0 = off.
+    public double TopTechBonus { get; set; } = 0;
+    public double TopTechKnee { get; set; } = 5;
+    public double TopTechCap { get; set; } = 2.5;
+    public double TopPassShareSlope { get; set; } = 0;
+    public double TopPassShareCenter { get; set; } = 0.09;
+    public double TopPassShareRange { get; set; } = 0.06;
+    public double TopAccBelow { get; set; } = 0.03;
+
+    public float TopMultiplier(float accuracy, float predictedAcc, float techRating, float passShare)
+    {
+        if ((TopTechBonus == 0 && TopPassShareSlope == 0) || !(predictedAcc > 0)) return 1;
+        double start = predictedAcc - TopAccBelow;
+        if (!(accuracy > start)) return 1;
+        double tech = techRating > 0 ? Math.Clamp(techRating - TopTechKnee, 0, TopTechCap) : 0;
+        double pass = Math.Clamp(passShare - TopPassShareCenter, -TopPassShareRange, TopPassShareRange);
+        double bonus = TopTechBonus * tech - TopPassShareSlope * pass;
+        return 1 + (float)(bonus * Ease((accuracy - start) / TopAccBelow));
     }
 
     // 0 to 1 without a corner at either end

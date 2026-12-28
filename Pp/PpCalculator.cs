@@ -7,8 +7,9 @@ namespace RatingAPI.Pp;
 // unknown: what depends on it is off.
 public readonly record struct MapRatings(float AccRating, float PassRating, float TechRating, IReadOnlyList<Vector2>? Curve = null, float PredictedAcc = 0);
 
-// A map's ratings with what the pp of all its scores share, so it's only computed once (PpCalculator.Prepare)
-public readonly record struct PreparedRatings(MapRatings Ratings, float Stars, float StarCurveValue);
+// A map's ratings with what the pp of all its scores share, so it's only computed once (PpCalculator.Prepare). PassShare: of
+// the pp of a StarAccuracy score, what pass pays (PpFormula.TopMultiplier)
+public readonly record struct PreparedRatings(MapRatings Ratings, float Stars, float StarCurveValue, float PassShare = 0);
 
 // The pp of a score. Pass, Acc and Tech: its parts. Bonus: what its modifiers add.
 public readonly record struct ScorePp(float Pp, float Bonus, float Pass, float Acc, float Tech);
@@ -19,18 +20,23 @@ public static class PpCalculator
     // A map's stars are what a score at this accuracy is worth
     public const float StarAccuracy = 0.96f;
 
-    public static PreparedRatings Prepare(MapRatings ratings) =>
-        new(ratings, ToStars(ratings), AccCurve.ValueAt(StarAccuracy, ratings.Curve));
+    public static PreparedRatings Prepare(MapRatings ratings)
+    {
+        var (pass, pp) = AtStarAccuracy(ratings);
+        return new(ratings, PpFormula.Current.StarsFromPp(pp), AccCurve.ValueAt(StarAccuracy, ratings.Curve), pp > 0 ? pass / pp : 0);
+    }
 
     // A speed modifier's ratings give that modifier's stars
-    public static float ToStars(MapRatings ratings)
+    public static float ToStars(MapRatings ratings) => PpFormula.Current.StarsFromPp(AtStarAccuracy(ratings).Pp);
+
+    // The pass pp and the pp of a StarAccuracy score, before PpFormula.PpMultiplier
+    private static (float Pass, float Pp) AtStarAccuracy(MapRatings ratings)
     {
         var formula = PpFormula.Current;
         // The acc curve power leaves the curve as it is at StarAccuracy
-        float pp = formula.PassPp(ratings.PassRating) * formula.PassAccMultiplier(StarAccuracy, ratings.PredictedAcc)
-            + formula.AccPp(AccCurve.ValueAt(StarAccuracy, ratings.Curve), ratings.AccRating)
-            + formula.TechPp(ratings.TechRating);
-        return formula.StarsFromPp(pp);
+        float pass = formula.PassPp(ratings.PassRating) * formula.PassAccMultiplier(StarAccuracy, ratings.PredictedAcc);
+        return (pass, pass + formula.AccPp(AccCurve.ValueAt(StarAccuracy, ratings.Curve), ratings.AccRating)
+            + formula.TechPp(ratings.TechRating));
     }
 
     // nomod: the map's ratings without modifiers. speed: those of the score's speed modifier, null when it has none.
@@ -60,7 +66,8 @@ public static class PpCalculator
         float curve = formula.AccCurve(AccCurve.ValueAt(accuracy, ratings.Curve), map.StarCurveValue, formula.CurvePowerAt(map.Stars));
         return (
             formula.PassPp(ratings.PassRating * multiplier) * formula.PassAccMultiplier(accuracy, ratings.PredictedAcc),
-            formula.AccPp(curve, ratings.AccRating * multiplier) * formula.MidStarTopMultiplier(map.Stars, accuracy, ratings.PredictedAcc),
+            formula.AccPp(curve, ratings.AccRating * multiplier) * formula.MidStarTopMultiplier(map.Stars, accuracy, ratings.PredictedAcc)
+                * formula.TopMultiplier(accuracy, ratings.PredictedAcc, ratings.TechRating, map.PassShare),
             formula.TechPp(ratings.TechRating * multiplier));
     }
 
