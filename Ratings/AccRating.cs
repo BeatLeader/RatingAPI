@@ -1,9 +1,10 @@
 using RatingAPI.Curves;
+using RatingAPI.Pp;
 
 namespace RatingAPI.Ratings;
 
 // The acc rating: how hard a map is to acc, from the Acc AI's predicted acc:
-//   Scale / base curve(predicted acc + Offset)
+//   Scale / base curve(predicted acc - miss cost + Offset)
 // Map data only. Settable for experiments (portaBLe reacc); change the defaults here.
 public static class AccRating
 {
@@ -16,8 +17,35 @@ public static class AccRating
     // The pass and tech are only for maps without a predicted acc
     public static double Rate(double predictedAcc, double passRating, double techRating, double offset = Offset)
     {
-        double rating = predictedAcc > 0 ? Scale / CurveValue(predictedAcc + offset) : WithoutPrediction(passRating, techRating);
-        return double.IsFinite(rating) ? rating : 0;
+        if (predictedAcc <= 0) return Finite(WithoutPrediction(passRating, techRating));
+        double rating = Scale / CurveValue(predictedAcc + offset);
+        double cost = MissCostOf(rating, passRating, techRating);
+        return Finite(cost > 0 ? Scale / CurveValue(predictedAcc - cost + offset) : rating);
+    }
+
+    private static double Finite(double rating) => double.IsFinite(rating) ? rating : 0;
+
+    // ---- Misses -----------------------------------------------------------------------------------------------------------------
+
+    // The Acc AI predicts the acc of full combos. On the hardest maps even the best players rarely full combo: the top 100's 5
+    // best plays are 96-99% full combos up to 11 stars, 49% at 12-13 and 22% at 13+, and the better half of their scores on each
+    // map lose 0.01 / 0.02 / 0.05 / 0.16 / 0.52 points to misses at 9-10 / 10-11 / 11-12 / 12-13 / 13+ stars. The acc rating reads
+    // the predicted acc less that cost: MissCost points at MissCostStars stars (without it), x e^MissCostGrowth per star, at most
+    // MissCostMax. 0 = off. 0.4: the top 100's best-5 pp 673 / 661 / 640 -> 677 / 676 / 683 at 11 / 12 / 13+ stars, top 100
+    // progression 0.500 -> 0.607.
+    public static double MissCost { get; set; } = 0.4;
+    public static double MissCostStars { get; set; } = 12.5;
+    public static double MissCostGrowth { get; set; } = 1.18;
+    public static double MissCostMax { get; set; } = 1.5;
+
+    // In acc (points / 100), from the rating without it
+    public static double MissCostOf(double rating, double passRating, double techRating)
+    {
+        if (MissCost <= 0) return 0;
+        var formula = PpFormula.Current;
+        double stars = formula.StarsFromPp(formula.AccPp((float)AccCurve.BaseValue(PpCalculator.StarAccuracy), (float)rating)
+            + formula.PassPp((float)passRating) + formula.TechPp((float)techRating));
+        return Math.Min(MissCostMax, MissCost * Math.Exp(MissCostGrowth * (stars - MissCostStars))) / 100;
     }
 
     // The curve at acc, as the rating reads it
