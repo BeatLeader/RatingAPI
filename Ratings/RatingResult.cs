@@ -28,7 +28,7 @@ public class RatingResult
     public float Njs { get; set; }
     [JsonPropertyName("breakdown")]
     public RatingBreakdown? Breakdown { get; set; }
-    // The modifier's song speed (SpeedModifier): the high ebpm correction of the acc rating is for nomod only
+    // The modifier's song speed (SpeedModifier)
     [JsonIgnore]
     public double Speed { get; set; } = 1;
 
@@ -36,9 +36,8 @@ public class RatingResult
     public void Recalculate()
     {
         var map = LackMapCalculation;
-        AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating, map.HitDistance, map.HardSwingRatio, Speed == 1 ? map.PeakEbpm : 0,
-            Speed == 1 ? map.TechRating : 0, map.OneSaber);
-        PointList = AccCurve.Build(new CurveInputs(PredictedAcc, map.SliderPercentage, map.NoteCount, map.NoteSpan));
+        AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating);
+        PointList = AccCurve.Build(new CurveInputs(PredictedAcc, map.SliderPercentage));
         RecalculateStars();
     }
 
@@ -72,7 +71,7 @@ public class LackMapCalculation
     // The fastest 4 swings in a row of a hand, on average, in effective BPM
     [JsonPropertyName("peak_ebpm")]
     public double PeakEbpm { get; set; }
-    // A OneSaber map (AccRating.OneSaberAcc)
+    // A OneSaber map
     [JsonPropertyName("one_saber")]
     public bool OneSaber { get; set; }
     [JsonPropertyName("statistics")]

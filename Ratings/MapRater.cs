@@ -11,12 +11,27 @@ public static class MapRater
 {
     // The ratings by modifier name (SpeedModifier). only: the modifiers to rate, with "none" (null = all of them); each one runs
     // the Analyzer and the Acc AI again.
-    public static Dictionary<string, RatingResult> Rate(LoadedDifficulty map, IReadOnlyCollection<string>? only = null)
+    public static Dictionary<string, RatingResult> Rate(LoadedDifficulty map, IReadOnlyCollection<string>? only = null) =>
+        Finish(RateRaw(map, only));
+
+    // The Analyzer's and the Acc AI's part alone (the slow part, which a cache can keep): the predicted acc, the Analyzer's
+    // values, length, NJS, speed and breakdown, before Finish
+    public static Dictionary<string, RatingResult> RateRaw(LoadedDifficulty map, IReadOnlyCollection<string>? only = null)
     {
         var results = new Dictionary<string, RatingResult>();
         foreach (var modifier in SpeedModifier.All)
         {
             if (only == null || only.Contains(modifier.Name)) results[modifier.Name] = Rate(map, modifier);
+        }
+        return results;
+    }
+
+    // What follows from RateRaw's results: the acc rating, curve and stars of each, then the speed blend. Changes the results.
+    public static Dictionary<string, RatingResult> Finish(Dictionary<string, RatingResult> results)
+    {
+        foreach (var result in results.Values)
+        {
+            if (result.LackMapCalculation.NoteCount > 0) result.Recalculate();   // 0: the Analyzer couldn't rate it
         }
         SpeedBlend.Apply(results);
         return results;
@@ -52,7 +67,6 @@ public static class MapRater
             Speed = modifier.Speed,
             Breakdown = RatingBreakdown.Compute(ratings.SwingData, prediction, modifier.Speed),
         };
-        result.Recalculate();
         return result;
     }
 

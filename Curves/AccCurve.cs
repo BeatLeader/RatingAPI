@@ -2,14 +2,13 @@ using System.Numerics;
 
 namespace RatingAPI.Curves;
 
-// What a map's acc curve depends on. SliderShare: sliders and curved sliders per swing. NoteCount: color notes. NoteSpan: real
-// seconds from the first to the last of them. 0 = unknown.
-public readonly record struct CurveInputs(double PredictedAcc, double SliderShare, int NoteCount, double NoteSpan);
+// What a map's acc curve depends on. SliderShare: sliders and curved sliders per swing.
+public readonly record struct CurveInputs(double PredictedAcc, double SliderShare);
 
 public record Point(double x, double y);
 
-// Acc curves: acc pp = curve(acc) x PpFormula.AccWeight x acc rating. Each map has its own, the base curve reshaped for its
-// predicted acc (CurveSettings).
+// Acc curves: acc pp = curve(acc) x PpFormula.AccWeight x acc rating. Each map has its own: the base curve, tilted by its slider
+// share around its predicted acc (CurveSettings).
 public static class AccCurve
 {
     public static readonly (double x, double y)[] BaseTable =
@@ -54,27 +53,23 @@ public static class AccCurve
     public static List<Point> Build(CurveInputs map)
     {
         var settings = CurveSettings.Current;
-        var shape = ShapeOf(map.PredictedAcc);
-        double tilt = settings.Enabled && InTableRange(map.PredictedAcc) ? settings.SliderTilt * map.SliderShare : 0;
-        double nerf = settings.LowNoteMultiplier(map.NoteCount, map.NoteSpan);
-        if (shape == null && tilt == 0) return BaseTable.Select(p => new Point(p.x, p.y * nerf)).ToList();
+        double tilt = settings.Enabled && map.PredictedAcc is > 0.6 and < 0.9995 ? settings.SliderTilt * map.SliderShare : 0;
+        if (tilt == 0) return settings.TopScale == 1 ? BaseTable.Select(p => new Point(p.x, p.y)).ToList() : SampledAccs().Select(acc => new Point(acc, BaseValue(acc))).ToList();
 
         double ValueAt(double acc)
         {
-            double value = shape == null ? BaseValue(acc) : ShapedValue(shape, acc) * settings.EasyTopMultiplier(map.PredictedAcc, acc, map.NoteCount);
-            if (tilt == 0) return value;
-            double distance = Math.Clamp(acc - map.PredictedAcc, -settings.SliderTiltRange, settings.SliderTiltRange);
-            return value * Math.Exp(tilt * distance * 100);
+            double distance = settings.SliderTiltRange * Math.Tanh((acc - map.PredictedAcc) / settings.SliderTiltRange);
+            return BaseValue(acc) * Math.Exp(tilt * distance * 100);
         }
-        return SampledAccs(shape?.A ?? 1.0).Select(acc => new Point(acc, ValueAt(acc) * nerf)).ToList();
+        return SampledAccs().Select(acc => new Point(acc, ValueAt(acc))).ToList();
     }
 
-    // The base table's accs, steps of 0.5% from 60% to 95% and 0.05% above, and the start of the curve's top
-    private static IEnumerable<double> SampledAccs(double top) =>
+    // The base table's accs, steps of 0.1% from 60% to 95% and 0.05% above. The curve is read with straight lines between
+    // them: steps of 0.5% bent it by up to x1.5 its slope at every step.
+    private static IEnumerable<double> SampledAccs() =>
         BaseTable.Select(p => p.x)
-            .Concat(Enumerable.Range(0, 71).Select(i => 0.6 + i * 0.005))
+            .Concat(Enumerable.Range(0, 351).Select(i => 0.6 + i * 0.001))
             .Concat(Enumerable.Range(0, 101).Select(i => 0.95 + i * 0.0005))
-            .Append(top)
             .Select(acc => Math.Round(acc, 6))
             .Where(acc => acc is >= 0 and <= 1)
             .Distinct()
@@ -105,8 +100,17 @@ public static class AccCurve
 
     // ---- The formula ------------------------------------------------------------------------------------------------------------
 
-    // The base curve: the table, with straight lines between its points
+    // The base curve: the table, with straight lines between its points, its top scaled (CurveSettings.TopScale)
     public static double BaseValue(double acc)
+    {
+        var settings = CurveSettings.Current;
+        double value = TableValue(acc);
+        if (settings.TopScale == 1 || acc <= settings.TopFrom) return value;
+        double from = TableValue(settings.TopFrom);
+        return from + settings.TopScale * (value - from);
+    }
+
+    private static double TableValue(double acc)
     {
         int i = 0;
         while (i < BaseTable.Length && BaseTable[i].x > acc) i++;
@@ -114,100 +118,5 @@ public static class AccCurve
         var (above, below) = (BaseTable[i - 1], BaseTable[i]);
         double t = (acc - above.x) / (below.x - above.x);
         return above.y + t * (below.y - above.y);
-    }
-
-    // The curve of the maps with this predicted acc at acc, without the slider tilt, the easy top and the low note nerf. What the acc
-    // rating reads, with the rows' RatingC.
-    public static double RatingValue(double predictedAcc, double acc)
-    {
-        var shape = ShapeOf(predictedAcc, forRating: true);
-        return shape == null ? BaseValue(acc) : ShapedValue(shape, acc);
-    }
-
-    // Null: the base curve
-    private static ModifiableCurve? ShapeOf(double predictedAcc, bool forRating = false)
-    {
-        var settings = CurveSettings.Current;
-        if (!settings.Enabled || !InTableRange(predictedAcc)) return null;
-        var row = settings.ParamsAt(predictedAcc);
-        if (row.IsDefault) return null;
-        return new ModifiableCurve
-        {
-            A = Math.Min(Math.Max(row.A, 0.951), 1.0),
-            C = forRating ? row.RatingC ?? row.C : row.C,
-            K = row.K, W = row.W, K2 = row.K2, P2 = row.P2,
-        };
-    }
-
-    private static bool InTableRange(double predictedAcc) => predictedAcc is > 0.6 and < 0.9995;
-
-    private static readonly ModifiableCurve DefaultShape = new();
-
-    // The base curve bent by a shape: base x shape / default shape, never above the base. The default shape gives exactly the
-    // base curve.
-    private static double ShapedValue(ModifiableCurve shape, double acc)
-    {
-        double baseValue = SmoothBaseValue(acc);
-        double ratio = shape.A < 0.9995 && acc > shape.A ? TopBaseRatio(shape.A, acc) : BaseRatio(acc);
-        double value = ratio > 0 ? shape.ValueAt(acc) * ratio : baseValue;
-        return Math.Min(baseValue, value);
-    }
-
-    // The base curve over the default shape
-    private static double BaseRatio(double acc)
-    {
-        double reference = DefaultShape.ValueAt(acc);
-        return reference > 0 ? SmoothBaseValue(acc) / reference : 0;
-    }
-
-    // BaseRatio above the start of the top, continued from there as a straight line: the real ratio sags up to 99.75% and climbs
-    // back to 100%, which would bend every top
-    private static double TopBaseRatio(double top, double acc)
-    {
-        const double h = 1e-5;
-        double atTop = BaseRatio(top);
-        double slope = (atTop - BaseRatio(top - h)) / h;
-        return atTop + slope * (acc - top);
-    }
-
-    // The base table with monotone cubic interpolation (Fritsch-Carlson): the same at its points, with a continuous slope, so
-    // the shaped curves aren't bumpy
-    private static double SmoothBaseValue(double acc)
-    {
-        var (xs, ys, slopes) = Smooth;
-        if (acc <= xs[0]) return ys[0];
-        if (acc >= xs[^1]) return ys[^1];
-        int i = 0;
-        while (xs[i + 1] < acc) i++;
-        double h = xs[i + 1] - xs[i];
-        double t = (acc - xs[i]) / h;
-        double t2 = t * t, t3 = t2 * t;
-        return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * slopes[i]
-            + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * slopes[i + 1];
-    }
-
-    // The table's points ascending and the slope at each (weighted harmonic mean of the segments around it)
-    private static readonly (double[] Xs, double[] Ys, double[] Slopes) Smooth = SmoothTable();
-
-    private static (double[], double[], double[]) SmoothTable()
-    {
-        var points = BaseTable.OrderBy(p => p.x).ToArray();
-        int n = points.Length;
-        double[] xs = points.Select(p => p.x).ToArray(), ys = points.Select(p => p.y).ToArray();
-        double[] widths = new double[n - 1], segments = new double[n - 1], slopes = new double[n];
-        for (int i = 0; i < n - 1; i++)
-        {
-            widths[i] = xs[i + 1] - xs[i];
-            segments[i] = (ys[i + 1] - ys[i]) / widths[i];
-        }
-        slopes[0] = segments[0];
-        slopes[n - 1] = segments[n - 2];
-        for (int i = 1; i < n - 1; i++)
-        {
-            if (segments[i - 1] * segments[i] <= 0) continue;
-            double w1 = 2 * widths[i] + widths[i - 1], w2 = widths[i] + 2 * widths[i - 1];
-            slopes[i] = (w1 + w2) / (w1 / segments[i - 1] + w2 / segments[i]);
-        }
-        return (xs, ys, slopes);
     }
 }
