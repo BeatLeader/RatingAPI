@@ -16,8 +16,20 @@ public class CurveSettings
     public double SliderTiltRange { get; set; } = 0.015;
 
     // ---- The top of the base curve. Above TopFrom, the base table's rise over its value at TopFrom is multiplied by TopScale:
-    // near-perfect scores, which mostly happen on very short maps (20-70 notes). 1 = the table as it is; 0.5 brings Quiet Water 100% from
-    // 687 to 606pp.
-    public double TopScale { get; set; } = 0.5;
+    // near-perfect scores, which mostly happen on very short maps (20-70 notes). 1 = the table as it is; 0.6 with the grind cut
+    // (GrindNotes 150): Quiet Water 100% 548pp, PpMultiplier 1.0985.
+    public double TopScale { get; set; } = 0.6;
     public double TopFrom { get; set; } = 0.9975;
+
+    // ---- Few notes (AccCurve.Stretched): under the predicted acc, the error stretched by FewNotesStretch at FewNotesFull notes
+    // and under, fading to none at FewNotesEnd; FewNotesRange (in ln of the error ratio) is how far under it it reaches. 0 = off.
+    public double FewNotesStretch { get; set; } = 1;
+    public double FewNotesFull { get; set; } = 20;
+    public double FewNotesEnd { get; set; } = 60;
+    public double FewNotesRange { get; set; } = 0.98;
+
+    // ---- Grind (AccCurve.GrindKeep): above the predicted acc, maps under GrindNotes notes keep sqrt(notes / GrindNotes) of
+    // the curve's rise, reached over GrindSoften points. 0 = off.
+    public double GrindNotes { get; set; } = 150;
+    public double GrindSoften { get; set; } = 0.1;
 }

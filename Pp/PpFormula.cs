@@ -4,7 +4,7 @@ namespace RatingAPI.Pp;
 //   pass pp = PassScale x e^(PassInner x pass^(1 / PassExponent)) - PassOffset, at least 0
 //   acc pp  = curve(acc) x AccWeight x acc rating
 //   tech pp = TechWeight x tech
-//   pp      = (pass pp + acc pp + tech pp) x PpMultiplier
+//   pp      = top knee((pass pp + acc pp + tech pp) x PpMultiplier)
 //   stars   = pp of a 96% score / PpMultiplier / StarDivisor, so PpMultiplier doesn't move them
 // Most values come from portaBLe's balance tuner and its worth measure (Balance/): how much a map pays its players compared
 // with their other maps of the same stars. portaBLe's docs/history tells how each was chosen.
@@ -15,7 +15,25 @@ public class PpFormula
     public PpFormula Clone() => (PpFormula)MemberwiseClone();
 
     // Keeps the players' pp where it is when the formula changes it. Retune it then.
-    public double PpMultiplier { get; set; } = 1.0219;
+    public double PpMultiplier { get; set; } = 1.0985;
+
+    // ---- Top knee -----------------------------------------------------------------------------------------------------------
+
+    // A play's pp (after PpMultiplier) above TopKnee counts TopSlope of its rise, bending smoothly over TopKnee +- TopWidth
+    // (no slope break). 0 = off. Keeps the very best plays down when PpMultiplier lifts the rest.
+    // 680 / 0.5 with PpMultiplier 1.0985: players' pp as in the 2026-12-19 dump, 1 play above 800pp (top 804)
+    public double TopKnee { get; set; } = 680;
+    public double TopSlope { get; set; } = 0.5;
+    public double TopWidth { get; set; } = 40;
+
+    public float ApplyTopKnee(float pp)
+    {
+        if (TopKnee <= 0 || TopSlope >= 1) return pp;
+        double from = TopKnee - TopWidth, to = TopKnee + TopWidth, x = pp;
+        if (x <= from) return pp;
+        if (x >= to) return (float)(to - (1 - TopSlope) * TopWidth + (x - to) * TopSlope);
+        return (float)(x - (1 - TopSlope) * (x - from) * (x - from) / (4 * TopWidth));
+    }
 
     // ---- Pass ---------------------------------------------------------------------------------------------------------------
 
@@ -46,7 +64,8 @@ public class PpFormula
     // ---- Stars --------------------------------------------------------------------------------------------------------------
 
     // Changing it moves every star threshold here, in RatingAPI's SpeedBlend and in portaBLe's Balance
-    public double StarDivisor { get; set; } = 52;
+    // 48.53: stars on the 2026-12-19 dump's scale (median map x1.00) after the corrections were removed
+    public double StarDivisor { get; set; } = 48.53;
 
     // Stars from the pp of a 96% score before PpMultiplier
     public float StarsFromPp(float ppAt96) => (float)(ppAt96 / StarDivisor);

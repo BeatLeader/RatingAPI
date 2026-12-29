@@ -62,7 +62,7 @@ public static class PpCalculator
 
     private static float Total(float pp)
     {
-        float total = (float)PpFormula.Current.PpMultiplier * pp;
+        float total = PpFormula.Current.ApplyTopKnee((float)PpFormula.Current.PpMultiplier * pp);
         return float.IsFinite(total) ? total : 0;
     }
 }
