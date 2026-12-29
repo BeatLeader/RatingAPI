@@ -18,9 +18,7 @@ public static class AccRating
     public static double Rate(double predictedAcc, double passRating, double techRating, double offset = Offset)
     {
         if (predictedAcc <= 0) return Finite(WithoutPrediction(passRating, techRating));
-        double rating = Scale / CurveValue(predictedAcc + offset);
-        double cost = MissCostOf(rating, passRating, techRating);
-        return Finite(cost > 0 ? Scale / CurveValue(predictedAcc - cost + offset) : rating);
+        return Finite(Scale / CurveValue(predictedAcc - MissCostAt(predictedAcc, passRating, techRating, offset) + offset));
     }
 
     private static double Finite(double rating) => double.IsFinite(rating) ? rating : 0;
@@ -37,6 +35,10 @@ public static class AccRating
     public static double MissCostStars { get; set; } = 12.5;
     public static double MissCostGrowth { get; set; } = 1.18;
     public static double MissCostMax { get; set; } = 1.5;
+
+    // In acc (points / 100), from the predicted acc (0 without one)
+    public static double MissCostAt(double predictedAcc, double passRating, double techRating, double offset = Offset) =>
+        predictedAcc > 0 ? MissCostOf(Scale / CurveValue(predictedAcc + offset), passRating, techRating) : 0;
 
     // In acc (points / 100), from the rating without it
     public static double MissCostOf(double rating, double passRating, double techRating)
