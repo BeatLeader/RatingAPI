@@ -15,10 +15,32 @@ public static class AccRating
     // ---- The rating -------------------------------------------------------------------------------------------------------------
 
     // The pass and tech are only for maps without a predicted acc
-    public static double Rate(double predictedAcc, double passRating, double techRating, double offset = Offset)
+    // noteCount: for the low note nerf (0 = unknown, none)
+    public static double Rate(double predictedAcc, double passRating, double techRating, double offset = Offset, int noteCount = 0)
     {
         if (predictedAcc <= 0) return Finite(WithoutPrediction(passRating, techRating));
-        return Finite(Scale / CurveValue(predictedAcc - MissCostAt(predictedAcc, passRating, techRating, offset) + offset));
+        return Finite(Scale / CurveValue(predictedAcc - MissCostAt(predictedAcc, passRating, techRating, offset) + offset) * NoteNerfOf(noteCount));
+    }
+
+    // ---- Low notes ------------------------------------------------------------------------------------------------------------
+
+    // Maps of 60-150 notes paid 4-13% more than the 2026-12-19 dump at every error ratio, and their best scores sit at the
+    // predicted acc, under the reach of the few notes stretch and grind cut (AccCurve). The acc rating is multiplied by
+    // 1 - NoteNerf from NoteNerfFull to NoteNerfOut notes, eased in from NoteNerfIn (tiny maps have their own curve) and out
+    // to NoteNerfEnd. 0.12: ranks 1-1000 at 98.5-99% predicted under 150 notes 1.10 -> 0.97 of the dump, changes Hard's top
+    // play 776 -> 724, ranks 1000-20000 with a #1 under 4 stars 76 -> 66 (with the easy lift). 0.15: 711, 0.94. 0 = off.
+    public static double NoteNerf { get; set; } = 0.12;
+    public static double NoteNerfIn { get; set; } = 30;
+    public static double NoteNerfFull { get; set; } = 60;
+    public static double NoteNerfOut { get; set; } = 150;
+    public static double NoteNerfEnd { get; set; } = 250;
+
+    public static double NoteNerfOf(int noteCount)
+    {
+        if (NoteNerf <= 0 || noteCount <= NoteNerfIn || noteCount >= NoteNerfEnd) return 1;
+        double share = noteCount < NoteNerfFull ? AccCurve.SmoothStep((noteCount - NoteNerfIn) / (NoteNerfFull - NoteNerfIn))
+            : AccCurve.SmoothStep((NoteNerfEnd - noteCount) / (NoteNerfEnd - NoteNerfOut));
+        return 1 - NoteNerf * share;
     }
 
     private static double Finite(double rating) => double.IsFinite(rating) ? rating : 0;
@@ -51,7 +73,11 @@ public static class AccRating
     // the predicted acc less that cost: MissCost points at MissCostStars stars (without it), x e^MissCostGrowth per star, at most
     // MissCostMax. 0 = off. 0.4: the top 100's best-5 pp 673 / 661 / 640 -> 677 / 676 / 683 at 11 / 12 / 13+ stars, top 100
     // progression 0.500 -> 0.607.
-    public static double MissCost { get; set; } = 0.4;
+    // 0.15 (2026-12-30): weaker, as the miss fade (the cost taken back from scores far under the predicted acc) and a length
+    // factor were dropped. 13+ star maps (the dump's stars) in the top 20 of ranks 101-500 / 501-2000 / 2001-5000 9.5 / 5.4 / 2.7%
+    // at 0.25 -> 8.1 / 4.7 / 2.4% (dump 8.7 / 4.4 / 2.6%), of the top 100 9.9 -> 8.1% (dump 15.8%); top 100 progression 0.573 ->
+    // 0.523. G4M3-0V3R ExpertPlus 15.07 -> 14.64 stars, top play 799 -> 785. 0.1: 6.8% for the top 100, progression 0.507.
+    public static double MissCost { get; set; } = 0.15;
     public static double MissCostStars { get; set; } = 12.5;
     public static double MissCostGrowth { get; set; } = 1.18;
     public static double MissCostMax { get; set; } = 1.5;

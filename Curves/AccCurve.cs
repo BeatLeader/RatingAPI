@@ -56,19 +56,17 @@ public static class AccCurve
         bool shaped = settings.Enabled && map.PredictedAcc is > 0.6 and < 0.9995;
         double tilt = shaped ? settings.SliderTilt * map.SliderShare : 0;
         double stretch = shaped ? FewNotesStretch(map.NoteCount) : 0;
-        if (tilt == 0 && stretch == 0 && (!shaped || GrindKeep(map.NoteCount) >= 1)) return settings.TopScale == 1 ? BaseTable.Select(p => new Point(p.x, p.y)).ToList() : SampledAccs().Select(acc => new Point(acc, BaseValue(acc))).ToList();
+        double lift = shaped ? EasyLift(map.PredictedAcc, map.NoteCount) : 0;
+        if (tilt == 0 && stretch == 0 && lift == 0 && (!shaped || GrindKeep(map.NoteCount) >= 1)) return settings.TopScale == 1 ? BaseTable.Select(p => new Point(p.x, p.y)).ToList() : SampledAccs().Select(acc => new Point(acc, BaseValue(acc))).ToList();
 
         double keep = shaped ? GrindKeep(map.NoteCount) : 1;
-        double atPredicted = BaseValue(map.PredictedAcc);
+        double dip = keep < 1 ? GrindDip(map.PredictedAcc, keep) : 0;
         double ValueAt(double acc)
         {
             double distance = settings.SliderTiltRange * Math.Tanh((acc - map.PredictedAcc + settings.SliderTiltAnchor) / settings.SliderTiltRange);
             double value = BaseValue(Stretched(acc, map.PredictedAcc, stretch));
-            if (keep < 1 && acc > map.PredictedAcc)
-            {
-                double above = (acc - map.PredictedAcc) * 100;
-                value = atPredicted + (value - atPredicted) * (keep + (1 - keep) * Math.Exp(-above / settings.GrindSoften));
-            }
+            if (dip > 0) value *= 1 - dip * DipShare(acc, map.PredictedAcc);
+            if (lift > 0) value *= LiftOf(acc, map.PredictedAcc, lift);
             return value * Math.Exp(tilt * distance * 100);
         }
         return SampledAccs().Select(acc => new Point(acc, ValueAt(acc))).ToList();
@@ -90,19 +88,73 @@ public static class AccCurve
     {
         if (stretch <= 0 || acc >= predictedAcc || predictedAcc >= 1) return acc;
         double x = Math.Log((1 - acc) / (1 - predictedAcc)), range = CurveSettings.Current.FewNotesRange;
-        double start = 1 - Math.Exp(-(x / 0.2) * (x / 0.2));
+        double ramp = CurveSettings.Current.FewNotesRamp;
+        double start = 1 - Math.Exp(-(x / ramp) * (x / ramp));
         return 1 - (1 - predictedAcc) * Math.Exp(x * (1 + stretch * start * Math.Exp(-(x / range) * (x / range))));
     }
 
     // On short maps, the best of many tries lands far above a player's usual acc: the top 5 scores keep 0.40 of the predicted
     // error on maps under 25 notes, 0.54 at 25-35, 0.77-0.86 at 35-150, 0.94 on 450+ (maps under 6 stars), while typical players
-    // lose at least what's predicted. Above the predicted acc the curve keeps a share of its rise: sqrt(notes / GrindNotes),
-    // 1 from GrindNotes on, reached smoothly over GrindSoften points (no slope break at the predicted acc).
+    // lose at least what's predicted. At 100% the curve keeps a share of its rise over the predicted acc: sqrt(notes / GrindNotes),
+    // 1 from GrindNotes on (GrindDip).
+    // The grind cut as a smooth dip: the curve x (1 - dip x a logistic in the log of the error ratio), all of it at 100%, none far
+    // under the predicted acc. It used to keep the value at the predicted acc and cut the rise above it over 0.1 points, which
+    // with the few notes stretch under it made an S: on ANOTHER HIM Easy (24 notes) the slope went 3.1 -> 6.6 per point just
+    // under the predicted acc, then 1.5 above. The dip gives 100% the same value: 1 - (1 - keep)(curve(100%) - curve(predicted))
+    // / curve(100%).
+    public static double GrindDip(double predictedAcc, double keep)
+    {
+        double top = BaseValue(1), atPredicted = BaseValue(predictedAcc);
+        return top > 0 && top > atPredicted ? (1 - keep) * (top - atPredicted) / top : 0;
+    }
+
+    // The share of the dip at acc: 1 at 100%, a logistic in the log of the error ratio, half at e^GrindDipCentre x the predicted
+    // error, about none far under it
+    private static double DipShare(double acc, double predictedAcc)
+    {
+        if (acc >= 1) return 1;
+        var s = CurveSettings.Current;
+        double x = Math.Log((1 - acc) / (1 - predictedAcc)) - s.GrindDipCentre;
+        return 1 / (1 + Math.Exp(x / s.GrindDipWidth));
+    }
+
     public static double GrindKeep(int noteCount)
     {
         var s = CurveSettings.Current;
         if (s.GrindNotes <= 0 || noteCount <= 0 || noteCount >= s.GrindNotes) return 1;
         return Math.Sqrt(noteCount / s.GrindNotes);
+    }
+
+    // The easy lift at acc (CurveSettings.EasyLift*), as Build multiplies the curve by it
+    public static double LiftOf(double acc, CurveInputs map) =>
+        CurveSettings.Current.Enabled && map.PredictedAcc is > 0.6 and < 0.9995
+            ? LiftOf(acc, map.PredictedAcc, EasyLift(map.PredictedAcc, map.NoteCount)) : 1;
+
+    private static double LiftOf(double acc, double predictedAcc, double lift) =>
+        lift > 0 ? 1 + lift * Under(acc, predictedAcc, CurveSettings.Current.EasyLiftRatio, CurveSettings.Current.EasyLiftWidth) : 1;
+
+    // The easy lift's amount (CurveSettings.EasyLift*): by predicted acc, faded in by note count
+    public static double EasyLift(double predictedAcc, int noteCount)
+    {
+        var s = CurveSettings.Current;
+        if (s.EasyLiftSlope <= 0 || predictedAcc <= s.EasyLiftFrom || noteCount <= s.EasyLiftNotesFrom) return 0;
+        double amount = Math.Min(s.EasyLiftMax, s.EasyLiftSlope * (predictedAcc - s.EasyLiftFrom) * 100);
+        return amount * SmoothStep((noteCount - s.EasyLiftNotesFrom) / (s.EasyLiftNotesFull - s.EasyLiftNotesFrom));
+    }
+
+    // How far under the predicted acc a score is, from 0 (well above ratio x the predicted error) to 1 (well under it): a
+    // logistic in the log of the error ratio, so the curve has no slope break
+    public static double Under(double acc, double predictedAcc, double ratio, double width)
+    {
+        if (acc >= 1) return 0;
+        double x = Math.Log((1 - acc) / (1 - predictedAcc)) - Math.Log(ratio);
+        return 1 / (1 + Math.Exp(-x / width));
+    }
+
+    public static double SmoothStep(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return t * t * (3 - 2 * t);
     }
 
     // The base table's accs, steps of 0.1% from 60% to 95% and 0.05% above. The curve is read with straight lines between

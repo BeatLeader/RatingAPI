@@ -36,7 +36,7 @@ public class RatingResult
     public void Recalculate()
     {
         var map = LackMapCalculation;
-        AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating);
+        AccRating = Ratings.AccRating.Rate(PredictedAcc, map.PassRating, map.TechRating, noteCount: map.NoteCount);
         PointList = AccCurve.Build(new CurveInputs(PredictedAcc, map.SliderPercentage, map.NoteCount));
         RecalculateStars();
     }

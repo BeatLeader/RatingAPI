@@ -57,7 +57,9 @@ public class PpFormula
     // ---- Tech ---------------------------------------------------------------------------------------------------------------
 
     // Tech pp is proportional to the tech rating
-    public double TechWeight { get; set; } = 4.0961;
+    // 5.325 with the Analyzer's Tech.Scale 13.92 (was 4.0961 with 18.1): the same tech pp, the top tech map at prod's level
+    // (SONG REQUEST ExpertPlus 16.8, prod's top stasis 17.36)
+    public double TechWeight { get; set; } = 5.325;
 
     public float TechPp(float techRating) => techRating > 0 ? (float)TechWeight * techRating : 0;
 
