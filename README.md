@@ -65,7 +65,8 @@ Console.WriteLine($"{ratings["none"].Stars} stars, {ratings["FS"].Stars} with FS
 
 The models are embedded in the DLL: rebuild after replacing one.
 
-- `model_sleep_bl.onnx` is trained in `beatsaber-replays-ai-2`, on top players' replays.
+- `model_sleep_bl.onnx` is trained in `beatsaber-replays-ai-2`, on top players' replays (model_sleep_bl_os_speed since 2026-12-30:
+  with OneSaber maps and speed modifiers in its training).
 - `tagging_model.onnx` is trained here, on the maps labeled by hand on BeatLeader:
 
   ```
