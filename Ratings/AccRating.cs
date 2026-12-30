@@ -23,6 +23,26 @@ public static class AccRating
 
     private static double Finite(double rating) => double.IsFinite(rating) ? rating : 0;
 
+    // ---- OneSaber -------------------------------------------------------------------------------------------------------------
+
+    // The Acc AI, though trained on them, predicts OneSaber maps too hard: the same players lose 11% more acc on a OneSaber map
+    // than on its Standard version (median of 51 maps), the Acc AI predicts 23%, and OneSaber plays paid more than Standard ones
+    // against the player's own 10th best (ranks 1-20000, median / 99th percentile 0.870 / 1.145, Standard 0.836 / 1.067). A
+    // OneSaber map's predicted lost acc is multiplied by this (MapRater.Finish, every speed modifier): 0.807 / 1.078, as the
+    // 2026-12-19 dump (0.809 / 1.079). Eased to 0.95 from 8 to 12 stars, the median got closer to Standard but the top went
+    // over it (10-12 stars' 99th percentile 1.118, Standard 1.074). 1 = off.
+    public static double OneSaberError { get; set; } = 0.85;
+
+    // And with SS, on top of it: with one saber at a slower speed players step to the side to hit the outer lanes, which the
+    // Acc AI doesn't see (Wheels on the Bus OneSaber Easy: the top 5 SS lose 37% less acc than the top 5 nomod, predicted 3%).
+    // OneSaber SS against the player's own 10th best 0.879 -> 0.799 median, as OneSaber nomod (Standard SS: 3% over nomod).
+    // FS and SF need nothing more: against nomod they pay as on Standard. 1 = off.
+    public static double OneSaberSlowerError { get; set; } = 0.85;
+
+    // speed: the modifier's song speed (under 1: SS)
+    public static double OneSaberAcc(double predictedAcc, double speed = 1) =>
+        predictedAcc > 0 && predictedAcc < 1 ? 1 - (1 - predictedAcc) * OneSaberError * (speed < 1 ? OneSaberSlowerError : 1) : predictedAcc;
+
     // ---- Misses -----------------------------------------------------------------------------------------------------------------
 
     // The Acc AI predicts the acc of full combos. On the hardest maps even the best players rarely full combo: the top 100's 5
@@ -44,10 +64,16 @@ public static class AccRating
     public static double MissCostOf(double rating, double passRating, double techRating)
     {
         if (MissCost <= 0) return 0;
-        var formula = PpFormula.Current;
-        double stars = formula.StarsFromPp(formula.AccPp((float)AccCurve.BaseValue(PpCalculator.StarAccuracy), (float)rating)
-            + formula.PassPp((float)passRating) + formula.TechPp((float)techRating));
+        double stars = StarsOf(rating, passRating, techRating);
         return Math.Min(MissCostMax, MissCost * Math.Exp(MissCostGrowth * (stars - MissCostStars))) / 100;
+    }
+
+    // A map's stars from an acc rating, on the base curve
+    private static double StarsOf(double rating, double passRating, double techRating)
+    {
+        var formula = PpFormula.Current;
+        return formula.StarsFromPp(formula.AccPp((float)AccCurve.BaseValue(PpCalculator.StarAccuracy), (float)rating)
+            + formula.PassPp((float)passRating) + formula.TechPp((float)techRating));
     }
 
     // The curve at acc, as the rating reads it

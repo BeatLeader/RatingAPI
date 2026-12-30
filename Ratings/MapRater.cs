@@ -31,6 +31,7 @@ public static class MapRater
     {
         foreach (var result in results.Values)
         {
+            if (result.LackMapCalculation.OneSaber) result.PredictedAcc = AccRating.OneSaberAcc(result.PredictedAcc, result.Speed);
             if (result.LackMapCalculation.NoteCount > 0) result.Recalculate();   // 0: the Analyzer couldn't rate it
         }
         SpeedBlend.Apply(results);
