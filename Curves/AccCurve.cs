@@ -62,7 +62,7 @@ public static class AccCurve
         double atPredicted = BaseValue(map.PredictedAcc);
         double ValueAt(double acc)
         {
-            double distance = settings.SliderTiltRange * Math.Tanh((acc - map.PredictedAcc) / settings.SliderTiltRange);
+            double distance = settings.SliderTiltRange * Math.Tanh((acc - map.PredictedAcc + settings.SliderTiltAnchor) / settings.SliderTiltRange);
             double value = BaseValue(Stretched(acc, map.PredictedAcc, stretch));
             if (keep < 1 && acc > map.PredictedAcc)
             {
